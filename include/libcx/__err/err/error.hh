@@ -31,8 +31,7 @@ inln cons fn get_tag(IErrorMessage* err) -> ErrorTag
 template<usize... Ns>
 inln comp fn err_create(
     char const (&... srcs)[Ns]
-) noexce -> ErrorMessage<(Ns + ... + 1) - sizeof...(Ns)>
-{
+) noexce -> ErrorMessage<(Ns + ... + 1) - sizeof...(Ns)> {
     return {.buf = str::zs_create(srcs...)};
 }
 

@@ -233,7 +233,7 @@ cons fn mem_zero_condition(mutaptr data, isize size) -> ErrorCode
     zero_if_not(d[size - 4]);
     ret_if_less(size, 9);
 
-    iptr k = -iptr(d) & 3;
+    isize k = isize(-uptr(d) & (align_of(u64) - 1));
     for (isize i = 0; i < k; i += 1) {
         if (d[i] != 0) {
             d[i] = 0;
@@ -243,8 +243,8 @@ cons fn mem_zero_condition(mutaptr data, isize size) -> ErrorCode
     d += k;
     size -= k;
     size &= -4;
-    auto d64 = cast(u64*, d);
     for (; size >= 32;) {
+        auto d64 = cast(u64*, d);
         if ((d64[0] | d64[1] | d64[2] | d64[3]) != 0) {
             d64[0] = 0;
             d64[1] = 0;

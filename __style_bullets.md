@@ -101,7 +101,7 @@
 
 ## 6. Bracing conventions
 
-- Function bodies begin on a new line, including short functions.
+- Function braces follow the signature decision tree in section 7: single-line signatures use a separate brace; wrapped parameter lists use an inline brace when the complete closing line fits; a standalone `with` clause uses a separate brace.
 - `struct`, `class`, `union`, and `enum` opening braces begin on a new line.
 - Namespace opening braces remain on the declaration line.
 - Control-statement braces remain on the control-statement line when the condition fits.
@@ -110,25 +110,110 @@
 - Case labels do not require a separate brace style.
 - Lambda bodies use compact bracing.
 - Trait and proposition definitions may use specialized inline or braced-expression formatting.
-- Empty functions retain their opening brace on a separate line.
+- Empty functions follow the same signature-based brace rules as nonempty functions.
 - Empty records may remain compact.
 - Avoid mechanically applying clang-format rules when they conflict with the established custom conventions.
 
 ## 7. Function signatures
 
 - Use the conventional libcx signature structure with semantic keywords and trailing return types.
-- Keep the entire function signature on one line when it fits within 100 columns.
-- If only the `with` clause makes the signature exceed the limit, move that clause to a separate line.
-- If the rest of the signature is too long, move parameters onto separate lines.
+- Count the entire signature, including indentation, attributes, qualifiers, return type, and constraints; the 100-column limit is inclusive. Consider the template declaration independently.
+- If the complete signature fits on one line, keep it there and put `{` on the following line.
+- If only `with` causes overflow, keep the remaining signature on one line, move `with` to a separate line indented four spaces, and put `{` on the following line.
+- Otherwise put parameters one per line, with `)` starting the closing line. If qualifiers, return type, optional `with`, and the final ` {` fit on that line, keep the brace inline. Count the space and brace too; this applies with or without constraints.
+- Without a constraint, keep a separate brace only when adding ` {` would overflow the closing line.
 - Keep the opening parenthesis attached to the function name.
-- Place the closing parenthesis and following qualifiers on the same line when possible.
-- If constraints still do not fit, place `with` on a separate line.
-- If necessary, break complex constraints across multiple lines with consistent indentation.
-- If template parameters are too long, expand the `template<...>` declaration across multiple lines.
+- Keep qualifiers and return type with the closing parenthesis. If the constraint cannot share that line with ` {`, move `with` to its own line indented four spaces and put `{` on the following line.
+- If the separate constraint line exceeds 100 columns, wrap its conditions and align continuation conditions beneath the first condition or another clearly related column. A standalone `with` always has a separate brace, even when that clause is only one line.
+- Wrap an overlong template parameter list independently, one parameter per line, with `>` on its own line; a multiline template alone does not change the function brace decision.
 - Maintain the specified order of formatting transformations rather than wrapping arbitrarily.
 - Preserve consistent indentation of continuation lines.
-- Always keep the function body opening brace on the following line.
 - Use `noexce` and other semantic macros according to the existing API conventions.
+
+Single-line signature:
+
+```cpp
+template<typename T>
+cons fn read(T const& value) noexce -> T with PassiveValue<T>
+{
+    return value;
+}
+```
+
+Only the constraint moves:
+
+```cpp
+template<typename T>
+inln cons fn validate_container_element(T const& value) noexce -> b32
+    with (PassiveValue<T> && TrivCopyable<T>)
+{
+    // ...
+}
+```
+
+Parameters wrap; the closing line fits, including ` {`:
+
+```cpp
+template<PlainPassiveValue... Ts>
+inln fn make_multi_array(
+    isize      cap,
+    Allocator  alc    = heap_allocator(),
+    AllocFlag  flags  = AllocFlag_Zero
+) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1) {
+    // ...
+}
+
+inln fn mem_alloc(
+    Allocator  a,
+    isize      size,
+    isize      align  = DEF_ALIGN,
+    AllocFlag  flags  = AllocFlag_Default
+) noexce -> Res<mutaptr, ErrorCode> {
+    // ...
+}
+```
+
+Parameters wrap; the constraint needs its own line:
+
+```cpp
+template<typename E, typename S, typename Source>
+cons fn allocate_array_storage(
+    Allocator      alc,
+    Source const*  source,
+    S              requested_cap,
+    AllocFlag      flags  = AllocFlag_Zero
+) noexce -> Res<DynamicArray<E, S>, ErrorCode>
+    with (PassiveValue<E> && same_as<PlainT<E>, PlainT<Source>>)
+{
+    // ...
+}
+```
+
+Template parameters and the constraint also wrap:
+
+```cpp
+template<
+    typename DestinationElement,
+    typename SourceElement,
+    typename ElementIndex,
+    typename AllocatorType
+>
+cons fn copy_with_allocator(
+    AllocatorType        alc,
+    DestinationElement*  destination,
+    SourceElement*       source,
+    ElementIndex         count
+) noexce -> ErrorCode
+    with (PassiveValue<DestinationElement> &&
+          same_as<PlainT<DestinationElement>, PlainT<SourceElement>>)
+{
+    // ...
+}
+```
+
+Avoid a separate brace after a wrapped parameter list when the complete closing line fits;
+avoid an inline brace on a standalone `with` line. These examples illustrate formatting,
+not authorization to add the named APIs. Control-flow bracing remains a separate rule.
 
 ## 8. Templates and constraints
 

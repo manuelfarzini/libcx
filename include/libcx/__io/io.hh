@@ -39,8 +39,7 @@ inln onedef cons fn fprintf(
     fast_io::obuf_file         obuf,
     fmt::format_string<Ts...>  fmts,
     Ts&&...                    args
-) noexce -> void
-{
+) noexce -> void {
     fast_io::io::print(obuf, fmt::format(fmts, std::forward<Ts>(args)...));
 }
 
@@ -49,8 +48,7 @@ inln onedef cons fn fprintfn(
     FILE*                      ofile,
     fmt::format_string<Ts...>  fmts,
     Ts&&...                    args
-) noexce -> void
-{
+) noexce -> void {
     fast_io::io::println(ofile, fmt::format(fmts, std::forward<Ts>(args)...));
 }
 

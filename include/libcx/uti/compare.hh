@@ -77,8 +77,7 @@ template<typename T> concept SomeComparator = EqualType<T> || OrderType<T> || Eq
 struct Eq
 {
     template<typename T, typename U>
-    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32
-        with (is_equal_compble_w<T, U>)
+    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32 with (is_equal_compble_w<T, U>)
     {
         return forward<T>(t) == forward<U>(u);
     }
@@ -87,8 +86,7 @@ struct Eq
 struct Neq
 {
     template<typename T, typename U>
-    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32
-        with (is_equal_compble_w<T, U>)
+    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32 with (is_equal_compble_w<T, U>)
     {
         return !(forward<T>(t) == forward<U>(u));
     }
@@ -97,8 +95,7 @@ struct Neq
 struct Lne
 {
     template<typename T, typename U>
-    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32
-        with (is_total_ordered_w<T, U>)
+    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32 with (is_total_ordered_w<T, U>)
     {
         return forward<T>(t) < forward<U>(u);
     }
@@ -107,8 +104,7 @@ struct Lne
 struct Leq
 {
     template<typename T, typename U>
-    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32
-        with (is_total_ordered_w<T, U>)
+    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32 with (is_total_ordered_w<T, U>)
     {
         return !(forward<T>(u) < forward<U>(t));
     }
@@ -117,8 +113,7 @@ struct Leq
 struct Gne
 {
     template<typename T, typename U>
-    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32
-        with (is_total_ordered_w<T, U>)
+    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32 with (is_total_ordered_w<T, U>)
     {
         return forward<T>(u) < forward<U>(t);
     }
@@ -127,8 +122,7 @@ struct Gne
 struct Geq
 {
     template<typename T, typename U>
-    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32
-        with (is_total_ordered_w<T, U>)
+    nodisc inln glob cons fn operator()(T&& t, U&& u) noexce -> b32 with (is_total_ordered_w<T, U>)
     {
         return !(forward<T>(t) < forward<U>(u));
     }

@@ -77,13 +77,18 @@ Existing low-level runtime and OS/ABI interfaces must be inspected in context.
 ### Layout and braces
 
 Use four-space indentation, east const (`T const&`), and normally at most 100 columns.
-Short traits/concepts may slightly exceed the limit when that preserves clarity. Put function,
-struct, class, enum, and union opening braces on a new line. Namespace and control-flow braces
-stay on the same line for single-line conditions; multiline `if`, `for`, `while`, and similar
-conditions put the opening brace on a separate line. Keep `else` attached to the preceding
-closing brace. Lambda, `catch`, `while`,
-case-label, and `extern` braces follow the same compact style. Empty functions retain a
-separate opening brace; empty records stay compact. Traits/concepts can use compact braces.
+Short traits/concepts may slightly exceed the limit when that preserves clarity. Put struct,
+class, enum, and union opening braces on a new line. Function braces follow the signature
+decision tree below, not an unconditional Allman rule; empty functions use that same decision
+tree. Namespace and control-flow braces stay on the same line for single-line conditions;
+multiline `if`, `for`, `while`, and similar conditions put the opening brace on a separate line.
+Keep `else` attached to the preceding closing brace. Lambda, `catch`, `while`, case-label, and
+`extern` braces follow the same compact style. Empty records stay compact. Traits/concepts can
+use compact braces.
+
+`clang-format` supplies the supported baseline, including multiline control-statement braces.
+It cannot express the complete signature decision tree or documentation contracts below;
+this guide remains authoritative. Do not force those custom conventions into formatter options.
 
 ```cpp
 if (short_condition) {
@@ -96,6 +101,9 @@ if (first_long_condition && second_long_condition &&
     act();
 }
 ```
+
+**Avoid** attaching `{` to the final line of a multiline control condition, or moving it
+below a short, single-line condition. Function-signature wrapping is a separate decision.
 
 ```cpp
 namespace cx {
@@ -123,30 +131,151 @@ item per line. Align related parameters, call arguments, enum items/constants, a
 fields where useful, with two-space column separation where applicable. Do not align unrelated
 local declarations, assignments, or conditions.
 
-### Signatures, templates, and constraints
-
-Consider the complete signature, including attributes, qualifiers, return type, and trailing
-`with`. Keep it on one line if it fits. If not, apply this order:
-
-1. If only `with` makes it too long, move it to its own line, indented four spaces.
-2. Otherwise put parameters one per line, with the closing parenthesis on its own line;
-   keep the constraint beside the return type if it fits.
-3. Otherwise move the constraint to its own indented line; if still too long, wrap conditions
-   aligned beneath the first condition or another clearly related column.
-4. Independently wrap an overlong `template<...>` list, one parameter per line.
-
-The function body always opens on a new line. Align parameter names and defaults:
+**Preferred — align related fields, enum-like constants, and paired call arguments:**
 
 ```cpp
-template<typename E, typename S>
-cons fn adjust_capacity(
-    DynamicArray<E, S>&  arr,
-    S                    requested_cap,
-    AllocFlag            flags  = AllocFlag_None
-) noexce -> ErrorCode with PassiveValue<E>
+T*     buf;
+isize  len;
+
+onedef cons isize PTR_SIZE   = size_of(mutaptr);
+onedef cons isize PTR_ALIGN  = align_of(mutaptr);
+
+select_pairs(
+    first_left,   first_right,
+    second_left,  second_right
+);
+```
+
+**Avoid — alignment of ordinary, unrelated locals:**
+
+```text
+auto left  = <expression>;
+auto right = <other_expression>;
+```
+
+Use one space around `=` for those locals; adjacency alone does not justify alignment.
+
+### Signatures, templates, and constraints
+
+**Rule — decide wrapping in this order.** Count the complete signature, including indentation,
+attributes, function name, parameters, qualifiers, return type, and any trailing `with`.
+The template declaration is considered independently. The limit is 100 columns, inclusive.
+
+1. If the complete signature fits on one line, keep it there and put `{` on the next line.
+2. If only the trailing `with` causes overflow, keep the rest of the signature on one line,
+   move `with` to a separate line indented four spaces, and put `{` on the following line.
+3. Otherwise wrap the parameters, one per line. Keep `(` attached to the function name and
+   start the closing line with `)`, followed by qualifiers and the return type. If that line,
+   its optional `with`, and the final ` {` fit within 100 columns, put `{` on that same line.
+   This rule applies both with and without a constraint; include the space and brace in the
+   column count. Without a constraint, keep a separate brace only if adding ` {` would overflow
+   the closing line. Do not keep it separate merely because a formatter prefers it.
+4. If the trailing constraint cannot share that closing line with ` {`, move `with` to its
+   own line indented four spaces and put `{` on the following line. If the constraint line
+   itself exceeds 100 columns, wrap its conditions, aligned beneath the first condition or
+   another clearly related column. A separate `with` line always implies a separate brace.
+5. Independently, wrap an overlong `template<...>` list one parameter per line, with `>` on
+   its own line. A multiline template alone does not change the function's brace placement.
+
+Align multiline parameter names and defaults. The following are schematic layouts, not C++
+declarations or new APIs: `<templates>` stands for a template declaration, `<attributes>`
+for the applicable semantic keywords/attributes, and other placeholders for actual text.
+Choose the case from the length of the expanded text, not the short placeholder spelling.
+
+**Preferred — the complete signature fits:**
+
+```text
+<templates>
+<attributes> fn func_name(<args>) noexce -> <Ret> with (<constraints>)
 {
-    // ...
+    ...
 }
+```
+
+**Preferred — only the constraint needs a separate line:**
+
+```text
+<templates>
+<attributes> fn func_name(<args>) noexce -> <Ret>
+    with (<constraints>)
+{
+    ...
+}
+```
+
+**Preferred — parameters wrap, and the complete closing line fits:**
+
+```text
+<templates>
+<attributes> fn func_name(
+    <type>         arg,
+    <longer_type>  other_arg  = <default>
+) noexce -> <Ret> with (<constraints>) {
+    ...
+}
+
+<attributes> fn func_name(
+    <args...>
+) noexce -> <Ret> {
+    ...
+}
+```
+
+**Preferred — parameters wrap, but the constraint needs its own line:**
+
+```text
+<templates>
+<attributes> fn func_name(
+    <args...>
+) noexce -> <Ret>
+    with (<constraints>)
+{
+    ...
+}
+```
+
+**Preferred — the constraint itself also needs wrapping:**
+
+```text
+<templates>
+<attributes> fn func_name(
+    <args...>
+) noexce -> <Ret>
+    with (<first_constraint> &&
+          <next_constraint>)
+{
+    ...
+}
+```
+
+**Preferred — the template list independently exceeds the limit (worst case):**
+
+```text
+template<
+    <template_parameter>,
+    <next_template_parameter>
+>
+<attributes> fn func_name(
+    <args...>
+) noexce -> <Ret>
+    with (<first_constraint> &&
+          <next_constraint>)
+{
+    ...
+}
+```
+
+**Avoid:** putting `{` on the next line after a wrapped parameter list whose complete closing
+line fits; attaching it to a standalone `with` line; wrapping parameters before trying a
+standalone constraint; changing control-flow bracing to match function bracing.
+
+```text
+// Avoid: the closing line fits, so its brace should be inline.
+) noexce -> <Ret> with (<constraints>)
+{
+
+// Avoid: a standalone constraint requires a separate brace.
+    with (<constraints>) {
 ```
 
 For ordinary functions, structs, and aliases, put the template declaration on its own line;
@@ -171,6 +300,24 @@ struct Holder
     T value;
 };
 ```
+
+**Preferred — independently wrap a long constrained struct template:**
+
+```text
+template<
+    <template_parameter>,
+    <next_template_parameter>
+> with (<constraints>)
+struct <Name>
+{
+    <fields...>
+};
+```
+
+**Avoid:** `template<parameters... with (<constraints>)>` (constraint inside the angles),
+putting an ordinary declaration on the `template` line, or expanding clean trait compositions
+merely because they contain several terms. The braced proposition form is for noisy `requires`
+expressions, not a reason to split every short trait.
 
 ### Parameters and data structures
 
@@ -262,6 +409,14 @@ not caller requirements. Compile-time constraints, traits, concepts, static chec
 error cases, and hard-asserted failures do not belong in `@req`; describe meaningful errors in
 `@ret` and hard-check behavior in `@inf` when useful.
 
+| Condition | Preferred | Avoid |
+| --- | --- | --- |
+| Caller contract checked by `cx_assert(ptr != null)` | `@req`: `ptr` is not null. | The opposite predicate, or omitting the contract. |
+| Null input checked and returned as `Invalid_Ptr` | Describe the recoverable result in `@ret` when useful. | Also requiring non-null input in `@req`. |
+| `<constraints>` / `static_assert` | Keep the guarantee in the declaration/static check. | A compile-time condition in `@req`. |
+| Internal invariant or postcondition | Implementation check; struct `@inv` when relevant. | Inventing a caller obligation. |
+| Always-active hard check | Behavior / `@inf` if useful. | An unchecked caller requirement in `@req`. |
+
 ```cpp
 /**
     Returns the first element's address in a nonempty range.
@@ -287,6 +442,26 @@ Struct documentation describes purpose, representation, invariants, and ownershi
 `@par`, `@rep`, `@inv`, and `@inf` as needed. Do not use function tags `@arg`/`@ret` or an
 `@ope` catalog that duplicates the free-function API. `@inv` describes valid object state,
 not a function's `@req`.
+
+**Preferred — a compact struct block (omit sections that add no information):**
+
+```text
+/**
+    <Purpose>.
+    @par
+    - `T`: <template parameter meaning>.
+    @rep
+    - `buf`: <member meaning>.
+    @inv
+    - <valid-state predicate>.
+    @inf
+    - <ownership convention>.
+**/
+```
+
+**Avoid:** field descriptions under `@arg`, struct invariants under function `@req`, or an
+`@ope` list duplicating free-function documentation. Document effects/results rather than
+repeating the same fact in the opening sentence, `@req`, and `@ret`.
 
 Ordinary comments are usually short `//` lines above the code. Use substantial annotations
 sparingly, in the exact form `// TODO:(manu) ...`, `// NOTE:(manu) ...`, `// FIX:(manu) ...`,

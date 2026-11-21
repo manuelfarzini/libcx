@@ -55,8 +55,7 @@ inln fn mem_alloc(
     isize      size,
     isize      align  = DEF_ALIGN,
     AllocFlag  flags  = AllocFlag_Default
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (size <= 0) {
         return {null, Invalid_Arg};
     }
@@ -75,8 +74,7 @@ inln fn mem_resize(
     isize      new_size,
     isize      align  = DEF_ALIGN,
     AllocFlag  flags  = AllocFlag_Default
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (ptr == null) {
         return mem_alloc(a, new_size, align, flags);
     }
@@ -126,8 +124,7 @@ inln fn heap_alloc_aligned(
     isize      size,
     isize      align,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (size <= 0) {
         return {null, Invalid_Arg};
     }
@@ -161,8 +158,7 @@ inln fn heap_resize_aligned(
     isize      new_size,
     isize      align,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (old_ptr == null) {
         return heap_alloc_aligned(new_size, align, flags);
     }
@@ -207,8 +203,7 @@ inln fn heap_alloc_aligned(
     isize      size,
     isize      align,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (size <= 0) {
         return {null, Invalid_Arg};
     }
@@ -238,8 +233,7 @@ inln fn heap_resize_aligned(
     isize      new_size,
     isize      align,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (old_ptr == null) {
         return heap_alloc_aligned(new_size, align, flags);
     }
@@ -282,8 +276,7 @@ inln fn heap_alloc_aligned(
     isize      size,
     isize      align,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (size <= 0) {
         return {null, Invalid_Arg};
     }
@@ -321,8 +314,7 @@ inln fn heap_resize_aligned(
     isize      new_size,
     isize      align,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (old_ptr == null) {
         return heap_alloc_aligned(new_size, align, flags);
     }
@@ -363,8 +355,7 @@ fn heap_allocator_proc(
     mutaptr    old_ptr,
     isize      old_size,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     cx_unused(data);
     switch (mode) {
     case AllocMode_Alloc:
@@ -424,8 +415,7 @@ fn arena_allocator_proc(
     mutaptr    old_ptr,
     isize      old_size,
     AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     Arena& arena = *cast(Arena*, data);
     switch (mode) {
     case AllocMode_Alloc: {

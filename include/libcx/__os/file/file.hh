@@ -675,8 +675,7 @@ inln fn file_write_at_check(
     isize    size,
     i64      off,
     isize*   written
-) noexce -> b32
-{
+) noexce -> b32 {
     if (file == null) {
         return false;
     }

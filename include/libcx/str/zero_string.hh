@@ -67,8 +67,7 @@ inln comp fn priv__zs_copy_advance(
     CZeroString auto& dst,
     char const (&src)[N],
     usize& i
-) noexce -> void
-{
+) noexce -> void {
     for (usize j = 0; j < N - 1; j++) {
         dst[i++] = src[j];
     }
@@ -91,8 +90,7 @@ inln comp fn priv__zs_copy_advance(
     CZeroString auto&        dst,
     CZeroString auto const&  src,
     usize&                   i
-) noexce -> void
-{
+) noexce -> void {
     for (usize j = 0; j < src.len - 1; j++) {
         dst[i++] = src[j];
     }

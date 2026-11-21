@@ -53,8 +53,7 @@ inln fn multi_mem_copy(
     readptr  src,
     isize    src_cap,
     isize    num
-) noexce -> void
-{
+) noexce -> void {
     cx_assert(num >= 0 && num <= dst_cap && num <= src_cap);
     isize dst_off = 0;
     isize src_off = 0;
@@ -156,8 +155,7 @@ inln fn multi_mem_alloc(
     Allocator  a,
     isize      cap,
     AllocFlag  flags  = AllocFlag_Default
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (!multi_valid_capacity<Ts...>(cap)) {
         return {null, Invalid_Arg};
     }
@@ -172,8 +170,7 @@ inln fn multi_mem_resize(
     isize      new_cap,
     isize      len,
     AllocFlag  flags  = AllocFlag_None
-) noexce -> Res<mutaptr, ErrorCode>
-{
+) noexce -> Res<mutaptr, ErrorCode> {
     if (!multi_valid_capacity<Ts...>(new_cap) || len < 0 || len > old_cap || len > new_cap) {
         return {ptr, Invalid_Arg};
     }

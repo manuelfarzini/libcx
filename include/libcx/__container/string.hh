@@ -54,8 +54,7 @@ cons fn make_string(
     u8 const*       txt,
     isize           len     = 0,
     mem::Allocator  alctor  = mem::heap_allocator()
-) noexce -> string
-{
+) noexce -> string {
     if (len < 0) /* unlike */ {
         len = cx_strlen(txt);
     }
@@ -80,8 +79,7 @@ cons fn make_string(
 onedef cons fn make_string(
     char const*     txt,
     mem::Allocator  alctor  = mem::heap_allocator()
-) noexce -> string
-{
+) noexce -> string {
     return make_string(ptrcu8(txt), cx_strlen(txt), alctor);
 }
 

@@ -143,8 +143,7 @@ cons fn make(
     isize      cap,
     Allocator  alc    = heap_allocator(),
     AllocFlag  flags  = AllocFlag_Zero
-) noexce -> Res<DynamicArray<E, S>, ErrorCode>
-{
+) noexce -> Res<DynamicArray<E, S>, ErrorCode> {
     if (cap < 0) {
         return {DynamicArray<E, S>{null, 0, 0, alc}, Invalid_Arg};
     }
@@ -187,8 +186,7 @@ template<typename S = isize, typename E, typename... Es>
 inln cons fn dynamic_array(E&& e, Es&&... es) noexce -> Res<DynamicArray<PlainT<E>, S>, ErrorCode>
     with (not same_as<PlainT<E>, Allocator> &&
           PassiveValue<PlainT<E>, PlainT<Es>...> &&
-          (same_as<PlainT<E>, PlainT<Es>> &&
-          ...))
+          (same_as<PlainT<E>, PlainT<Es>> && ...))
 {
     return dynamic_array<S>(heap_allocator(), forward<E>(e), forward<Es>(es)...);
 }
@@ -356,7 +354,6 @@ inln cons fn rshift(Arr& arr, Size beg, Size end, Size off) noexce -> b32
     - the encoded insertion point `-i - 1`, where `i` is after the last matching key
     @req
     - `arr` is ordered according to `cmp`
-    - `arr` has at least one element
     @inf
     - This overload is for large keys, passed by reference.
 **/
@@ -379,20 +376,19 @@ inln cons fn find_last(Arr const& arr, Key const& key, Cmp cmp = lne) noexce -> 
 }
 
 /**
-        Finds the insertion point after the last element ordered before or equal to `key`.
-        With duplicates, the insertion point is after the existing equal range.
-        @arg
-        - `arr`: the array to search
-        - `key`: the key to compare against
-        - `cmp`: the ordering proposition
-        @ret
-        - the encoded insertion point `-i - 1`, where `i` is after the last matching key
-        @req
-        - `arr` is ordered according to `cmp`
-        - `arr` has at least one element
-        @inf
-        - This overload is for small keys, passed by value.
-    **/
+    Finds the insertion point after the last element ordered before or equal to `key`.
+    With duplicates, the insertion point is after the existing equal range.
+    @arg
+    - `arr`: the array to search
+    - `key`: the key to compare against
+    - `cmp`: the ordering proposition
+    @ret
+    - the encoded insertion point `-i - 1`, where `i` is after the last matching key
+    @req
+    - `arr` is ordered according to `cmp`
+    @inf
+    - This overload is for small keys, passed by value.
+**/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 inln cons fn find_last(Arr const& arr, Key key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) <= 16)

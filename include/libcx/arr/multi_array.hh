@@ -18,17 +18,15 @@ struct MultiArray
 {
     using Types = TypeSeq<Ts...>;
     using Size = isize;
-    onedef glob cons isize rows = sizeof...(Ts);
 
+    onedef glob cons isize rows = sizeof...(Ts);
     Tuple<Ts*...> ptrs;
     isize      len;
     isize      cap;
     Allocator  alc;
 };
 
-template<typename T> proposition is_multi_array = false;
-template<PlainPassiveValue... Ts> proposition is_multi_array<MultiArray<Ts...>> = true;
-template<typename T> concept SomeMultiArray = is_multi_array<T>;
+CX_CONCEPT_GEN_TEMPL(MultiArray, is_multi_array, SomeMultiArray, PlainPassiveValue... Ts, Ts...);
 
 template<PlainPassiveValue... Ts>
 inln priv fn rep_ok(MultiArray<Ts...> const& arr) noexce -> b32
@@ -57,8 +55,7 @@ inln fn make_multi_array(
     isize      cap,
     Allocator  alc    = heap_allocator(),
     AllocFlag  flags  = AllocFlag_Zero
-) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1)
-{
+) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1) {
     if (cap < 0) {
         return {MultiArray<Ts...>{{}, 0, 0, alc}, Invalid_Arg};
     }

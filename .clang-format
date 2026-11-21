@@ -141,7 +141,7 @@ BraceWrapping:
   AfterClass: true
   AfterStruct: true
   AfterEnum: true
-  AfterControlStatement: Never
+  AfterControlStatement: MultiLine
   AfterNamespace: false
   AfterObjCDeclaration: false
   AfterUnion: true
