@@ -1,0 +1,181 @@
+/** @file libcx/arr/slice.hh **/
+
+#ifndef CX_ARR_SLICE_HH
+#define CX_ARR_SLICE_HH
+
+#include "libcx/conf/hal.hh"
+#include "libcx/conf/macro.hh"
+#include "libcx/trait/qualifier.hh"
+#include "libcx/trait/logic.hh"
+#include "libcx/concept/lifetime.hh"
+#include "libcx/uti/iterator.hh"
+#include "libcx/mem/common.hh"
+
+namespace cx {
+inline namespace arr {
+
+/**
+    Non-owning view of contiguous elements; copying a view copies only `ptr` and `len`.
+    @inv
+    - `0 <= len <= ISIZE_MAX / size_of(E)`; `ptr` is non-null when `len > 0`.
+    - The viewed elements are live and accessible for the lifetime of each use.
+    @inf
+    - `Slice<E const>` is read-only. Const indexing/iteration expose const elements;
+      copying a `Slice<E>` descriptor does not make its backing storage const.
+    - No operation allocates, frees, or resizes backing storage.
+    - Relocation, destruction, or shortening of backing storage can invalidate the view.
+**/
+template<typename E>
+struct Slice
+{
+    CX_DEFINE_MEMBER_TYPES(E, isize);
+    using Self = Slice<E>;
+
+    E*     ptr;
+    isize  len;
+
+    inln cons fn operator[](isize i) noexce -> E& { return ptr[i]; }
+    inln cons fn operator[](isize i) const noexce -> E const& { return ptr[i]; }
+
+    inln cons fn begin() noexce -> Iter { return ptr; }
+    inln cons fn end() noexce -> Iter { return len == 0 ? ptr : ptr + len; }
+    inln cons fn begin() const noexce -> Kter { return ptr; }
+    inln cons fn end() const noexce -> Kter { return len == 0 ? ptr : ptr + len; }
+};
+
+template<typename E>
+Slice(E*, isize) -> Slice<E>;
+
+template<typename E, typename U>
+cons fn operator==(Slice<E> const& a, Slice<U> const& b) noexce -> b32
+{
+    if (a.len != b.len) {
+        return false;
+    }
+    for (isize i = 0; i < a.len; i++) {
+        if (a.ptr[i] != b.ptr[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template<typename E, typename U>
+cons fn operator!=(Slice<E> const& a, Slice<U> const& b) noexce -> b32
+{
+    return !(a == b);
+}
+
+/**
+    Creates a view of existing storage.
+    @req
+    - `0 <= len <= ISIZE_MAX / size_of(E)`.
+    - For positive `len`, `ptr` refers to at least `len` live, aligned, accessible elements.
+**/
+template<typename E>
+inln cons fn slice(E* ptr, isize len) noexce -> Slice<E>
+{
+    cx_assert(len >= 0 && len <= ISIZE_MAX / size_of(E));
+    cx_assert(len == 0 || ptr != null);
+    return {ptr, len};
+}
+
+template<typename E, usize N>
+inln cons fn slice(E (&buf)[N]) noexce -> Slice<E>
+{
+    return {buf, isize(N)};
+}
+
+/**
+    Creates a subview of the half-open range `[lo, hi)` without changing the backing storage.
+    @req
+    - `0 <= lo <= hi <= view.len`.
+**/
+template<typename E>
+inln cons fn slice(Slice<E>& view, isize lo, isize hi) noexce -> Slice<E>
+{
+    cx_assert(lo >= 0 && lo <= hi && hi <= view.len);
+    return {lo == 0 ? view.ptr : view.ptr + lo, hi - lo};
+}
+
+template<typename E>
+inln cons fn slice(Slice<E> const& view, isize lo, isize hi) noexce -> Slice<E const>
+{
+    cx_assert(lo >= 0 && lo <= hi && hi <= view.len);
+    return {lo == 0 ? view.ptr : view.ptr + lo, hi - lo};
+}
+
+template<typename E>
+inln cons fn slice(Slice<E>&& view, isize lo, isize hi) noexce -> Slice<E>
+{
+    return slice(view, lo, hi);
+}
+
+template<typename E>
+/** Returns whether `view` contains no elements. **/
+inln cons fn is_empty(Slice<E> const& view) noexce -> b32
+{
+    return view.len == 0;
+}
+
+/**
+    Copies up to the shorter length and returns the number of copied elements.
+    @req
+    - Both views describe live, accessible elements; destination elements are writable.
+    @inf
+    - Overlapping ranges are supported.
+**/
+template<typename E, typename U>
+inln fn copy(Slice<E> dst, Slice<U> src) noexce -> isize
+    with (same_as<E, rm_cv<E>> && PassiveValue<E> && same_as<E const, U const>)
+{
+    isize n = dst.len < src.len ? dst.len : src.len;
+    if (n > 0) {
+        mem_move(dst.ptr, src.ptr, n);
+    }
+    return n;
+}
+
+template<typename E>
+/** Sets every viewed element to `value`. **/
+inln fn fill(Slice<E> dst, E value) noexce -> void with (same_as<E, rm_cv<E>> && PassiveValue<E>)
+{
+    for (isize i = 0; i < dst.len; i++) {
+        mem_copy(dst.ptr + i, &value, 1);
+    }
+}
+
+// After shifting the tail, internal sources are split around the insertion point.
+// The inserted region cannot overwrite either surviving source segment.
+template<PassiveValue E>
+priv fn insert_elements(
+    E*        buf,
+    isize     len,
+    isize     index,
+    E const*  src,
+    isize     count,
+    isize     source_offset
+) noexce -> void {
+    if (len > index) {
+        mem_move(buf + index + count, buf + index, len - index);
+    }
+    if (source_offset < 0) {
+        mem_move(buf + index, src, count);
+    } else {
+        isize prefix = source_offset < index ? index - source_offset : 0;
+        if (prefix > count) {
+            prefix = count;
+        }
+        if (prefix > 0) {
+            mem_move(buf + index, buf + source_offset, prefix);
+        }
+        if (prefix < count) {
+            mem_move(buf + index + prefix, buf + source_offset + prefix + count,
+                     count - prefix);
+        }
+    }
+}
+
+}       // namespace arr
+}       // namespace cx
+#endif  // CX_ARR_SLICE_HH

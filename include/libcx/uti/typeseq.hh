@@ -9,6 +9,7 @@
 
 namespace cx {
 inline namespace uti {
+
 // Type sequence
 
 struct TypeSeqEnd
@@ -43,6 +44,7 @@ template<typename... Ts>
 onedef cons isize size_of_tseq = TypeSeq<Ts...>::size;
 
 template<typename> proposition cx__always_false = false;  // TODO:(manu) to be moved
+
 // Homogeneous type sequence
 
 template<SomeTypeSeq Seq>
@@ -59,6 +61,7 @@ cons fn cx__tseq_is_homo() -> bool
 template<SomeTypeSeq Seq> proposition tseq_is_homo = cx__tseq_is_homo<Seq>();
 
 template<typename... Ts> proposition va_is_homo = tseq_is_homo<TypeSeq<Ts...>>;
+
 // Type at a given index in a type sequence
 
 template<isize Idx, SomeTypeSeq Seq, bool empty = Seq::empty>
@@ -85,6 +88,7 @@ using TypeAt = typename cxTypeAt<Idx, Seq>::Type;
 
 template<isize Idx, typename... Ts>
 using TypeAtVa = TypeAt<Idx, TypeSeq<Ts...>>;
+
 // Index of a given type in a type sequence
 
 template<typename T, SomeTypeSeq Seq>
@@ -102,6 +106,7 @@ comp fn cx__type_idx_of() -> isize
 
 template<typename T, SomeTypeSeq Seq>
 onedef cons isize type_idx = cx__type_idx_of<T, Seq>();
+
 // Integer sequence
 
 template<SomeIntegral Int, Int... Is>
@@ -144,6 +149,7 @@ using index_seq_va = index_seq<isize{sizeof...(Ts)}>;
 
 template<typename T>
 using index_seq_for = index_seq<isize{T::size}>;
+
 // Same type or reference of the same type, typewise
 
 template<SomeTypeSeq L1, SomeTypeSeq L2, isize I = 0>

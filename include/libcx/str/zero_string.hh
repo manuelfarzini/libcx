@@ -140,7 +140,7 @@ fn test_zero_string->void()
     Zero_String z = zs_create("Heisenberg");
     auto* it = uti::beg(z);
 }
-#endif  // CX_TEST_ZERO_STRING
+#endif
 }       // namespace str
 }       // namespace cx
 #endif  // CX_STR_ZERO_STRING_HH

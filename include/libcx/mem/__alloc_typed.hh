@@ -35,26 +35,26 @@ template<typename Alc> concept SomeAllocator = requires(Alc& alc, mutaptr old_pt
 
 // Static allocator interface.
 
-#define ALIGNED_ALLOC(name, Alc)                                                                   \
-    cons fn name(Alc& alc, isize size, isize align = DEF_ALIGN, u32 flags = AllocFlags_Default)    \
+#define ALIGNED_ALLOC(name, Alc)                                                                \
+    cons fn name(Alc& alc, isize size, isize align = DEF_ALIGN, u32 flags = AllocFlags_Default) \
         noexce -> Res<mutaptr, ErrorCode>
 
-#define ALIGNED_RESIZE(name, Alc)                                                                  \
-    cons fn name(Alc& alc, mutaptr old_ptr, isize old_size, isize new_size,                        \
-                 isize old_align = DEF_ALIGN, isize new_align = DEF_ALIGN,                         \
+#define ALIGNED_RESIZE(name, Alc)                                           \
+    cons fn name(Alc& alc, mutaptr old_ptr, isize old_size, isize new_size, \
+                 isize old_align = DEF_ALIGN, isize new_align = DEF_ALIGN,  \
                  u32 flags = AllocFlags_Default) noexce -> Res<mutaptr, ErrorCode>
 
 #define ALIGNED_FREE(name, Alc) cons fn name(Alc& alc, mutaptr ptr) noexce -> ErrorCode
 
 // Runtime allocator interface.
 
-#define ALIGNED_ALLOC_VIEW(name)                                                                   \
-    fn name(mutaptr alc, isize size, isize align = DEF_ALIGN, u32 flags = AllocFlags_Default)      \
+#define ALIGNED_ALLOC_VIEW(name)                                                              \
+    fn name(mutaptr alc, isize size, isize align = DEF_ALIGN, u32 flags = AllocFlags_Default) \
         noexce -> Res<mutaptr, ErrorCode>
 
-#define ALIGNED_RESIZE_VIEW(name)                                                                  \
-    fn name(mutaptr alc, mutaptr old_ptr, isize old_size, isize new_size,                          \
-            isize old_align = DEF_ALIGN, isize new_align = DEF_ALIGN,                              \
+#define ALIGNED_RESIZE_VIEW(name)                                         \
+    fn name(mutaptr alc, mutaptr old_ptr, isize old_size, isize new_size, \
+            isize old_align = DEF_ALIGN, isize new_align = DEF_ALIGN,     \
             u32 flags = AllocFlags_Default) noexce -> Res<mutaptr, ErrorCode>
 
 #define ALIGNED_FREE_VIEW(name) fn name(mutaptr alc, mutaptr ptr) noexce -> ErrorCode
@@ -62,12 +62,12 @@ template<typename Alc> concept SomeAllocator = requires(Alc& alc, mutaptr old_pt
 
 // Allocator view definition.
 
-using AlignedFreeView = func(mutaptr data, mutaptr ptr) noexce -> ErrorCode;
+using AlignedFreeView = proc(mutaptr data, mutaptr ptr) noexce -> ErrorCode;
 
-using AlignedAllocView = func(mutaptr data, isize size, isize align, u32 flags) noexce
+using AlignedAllocView = proc(mutaptr data, isize size, isize align, u32 flags) noexce
     -> Res<mutaptr, ErrorCode>;
 
-using AlignedResizeView = func(mutaptr data, mutaptr old_ptr, isize new_size, isize old_size,
+using AlignedResizeView = proc(mutaptr data, mutaptr old_ptr, isize new_size, isize old_size,
                                isize new_align, isize old_align, u32 flags) noexce
     -> Res<mutaptr, ErrorCode>;
 

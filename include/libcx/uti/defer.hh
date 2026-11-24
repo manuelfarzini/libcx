@@ -33,9 +33,9 @@ inln cons fn defer_wrapper(F&& f) noexce -> DeferWrapper<F>
 #endif
 
 #ifndef cx_defer_loop
-#    define cx_defer_loop(_cx_dl_init_, _cx_dl_clean_)                                             \
-        for (u8 _cx_dl_stop_ = 0, _cx_dl_once_ = 1; _cx_dl_once_; CX_EMPTY)                        \
-            for (_cx_dl_init_; !_cx_dl_stop_;                                                      \
+#    define cx_defer_loop(_cx_dl_init_, _cx_dl_clean_)                      \
+        for (u8 _cx_dl_stop_ = 0, _cx_dl_once_ = 1; _cx_dl_once_; CX_EMPTY) \
+            for (_cx_dl_init_; !_cx_dl_stop_;                               \
                  _cx_dl_stop_ ? (_cx_dl_clean_, _cx_dl_once_ = 0, 1) : (_cx_dl_once_ = 0, 0))
 #endif
 

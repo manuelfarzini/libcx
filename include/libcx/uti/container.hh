@@ -13,6 +13,7 @@
 
 namespace cx {
 inline namespace uti {
+
 // Type erasure
 
 /** Predicate `true` if `C` is a container with raw erased byte storage. **/
@@ -70,6 +71,7 @@ inln cons fn get_object(C& c) noexce -> ElemIn<C>*
 {
     return launder(get_place<C>(c));
 }
+
 // Key type
 
 template<typename T> concept HasKeyIn = requires { typename T::KeyType; };

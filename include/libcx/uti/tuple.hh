@@ -8,9 +8,9 @@
 #include "libcx/uti/sfinae.hh"
 #include "libcx/uti/typeseq.hh"
 
-#define CX_TUPLE_TYPE_MEMBERS(First, ...)                                                          \
-    using Elem = First;                                                                            \
-    using Types = TypeSeq<First __VA_OPT__(, ) __VA_ARGS__>;                                       \
+#define CX_TUPLE_TYPE_MEMBERS(First, ...)                    \
+    using Elem = First;                                      \
+    using Types = TypeSeq<First __VA_OPT__(, ) __VA_ARGS__>; \
     using Self = Tuple<First __VA_OPT__(, ) __VA_ARGS__>
 
 namespace cx {

@@ -152,7 +152,7 @@ cons fn mem_set(mutaptr data, u8 val, isize size) -> ErrorCode
     // #if defined(CX_SYSTEM_OSX)
     mutaptr res = ::memset(data, val, size);
     if (!res) {
-        return Operation_Fail;
+        return Err_OpFail;
     }
     // #endif
     return none;
@@ -198,23 +198,23 @@ cons fn mem_zero_condition(mutaptr data, isize size) -> ErrorCode
     if (data == null)
         unlike
         {
-            return Invalid_Ptr;
+            return Err_NullPtr;
         }
     if (size <= 0)
         unlike
         {
-            return Invalid_Arg;
+            return Err_InvalidArg;
         }
 
-#define zero_if_not(x)                                                                             \
-    if (x != 0)                                                                                    \
-        unlike                                                                                     \
-        {                                                                                          \
-            x = 0;                                                                                 \
+#define zero_if_not(x) \
+    if (x != 0)        \
+        unlike         \
+        {              \
+            x = 0;     \
         }
-#define ret_if_less(a, b)                                                                          \
-    if (a < b) {                                                                                   \
-        return none;                                                                               \
+#define ret_if_less(a, b) \
+    if (a < b) {          \
+        return none;      \
     }
 
     byteptr d = byteptr(data);

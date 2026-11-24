@@ -73,7 +73,9 @@ template<typename T>
 using decay_rvalue = typename ___decay_rvalue<T>::type;
 #ifndef cx_auto_ref
 #    define cx_auto_ref(var, ...) decay_rvalue<declt((__VA_ARGS__)) &&> var = (__VA_ARGS__);
-#endif  // 3.
+#endif
+
+// 3.
 // A custom version of the common reference trait
 // The `std::common_reference_t` trait tends to collapse mixed cases
 // like `int&` and `int&&` into `int&`, losing rvalue semantics.
@@ -106,10 +108,12 @@ using common_ref_rval = ___common_ref_rval<Ts...>::Type;
 // Binds to `const&&` if there is an rvalue.
 // Prevents an immediate copy.
 #ifndef cx_condition_ref
-#    define cx_condition_ref(b, l, r)                                                              \
-        (b ? static_cast<common_ref<declt((l)), declt((r))>>(l)                                    \
+#    define cx_condition_ref(b, l, r)                           \
+        (b ? static_cast<common_ref<declt((l)), declt((r))>>(l) \
            : static_cast<common_ref<declt((l)), declt((r))>>(r))
-#endif  // Example of usage:
+#endif
+
+// Example of usage:
 // struct A {};
 // struct B {
 //   A a;

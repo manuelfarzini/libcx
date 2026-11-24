@@ -28,7 +28,9 @@
 
 #ifndef CX_ARCH
 #    define CX_ARCH 1
-#endif  // Operating System
+#endif
+
+// Operating System
 // Supported: 32 bit and 64 bit
 
 #ifndef CX_SYSTEM
@@ -102,7 +104,9 @@
 #    else
 #        define CX_WIN32 0
 #    endif
-#endif  // Compiler
+#endif
+
+// Compiler
 // Supported: MSVC, GCC, clang
 
 #ifndef CX_COMPILER
@@ -127,7 +131,8 @@
 #elif defined(__clang__)
 #    undef CX_COMPILER_CLANG
 #    define CX_COMPILER_CLANG 1
-#    if defined(__apple_build_version__)  // XXX:(manu) missing header with __apple_build_version__ ?
+// XXX:(manu) missing header with __apple_build_version__ ?
+#    if defined(__apple_build_version__)
 #        undef CX_COMPILER_APPLE
 #        define CX_COMPILER_APPLE 1
 #    endif
@@ -136,7 +141,9 @@
 #    define CX_COMPILER_GCC 1
 #else
 #    error "This compiler is not supported"
-#endif  // Endianness
+#endif
+
+// Endianness
 
 #ifndef CX_IS_BIG_ENDIAN
 #    if CX_COMPILER_MSVC
@@ -146,7 +153,9 @@
 #    else
 #        error "Cannot determine endianness at compile time."
 #    endif
-#endif  // CPU, CACHE, SIMD
+#endif
+
+// CPU, CACHE, SIMD
 
 #ifndef CX_CPU
 #    define CX_CPU 1
@@ -221,14 +230,16 @@
 #    define CX_CACHE_LINE_SIZE 64
 #else
 #    error "Unknown CPU."
-#endif  // Headers
+#endif
+
+// Headers
 
 #if not CX_SYSTEM_WIN
 #    include <stddef.h>
 #    include <stdarg.h>
 #endif
 
-#if CX_SYSTEM_WIN  // windows
+#if CX_SYSTEM_WIN
 
 #    if !(defined(CX_DONT_INCLUDE_WINDOWS_H))
 // avoid windows own min and max macros
@@ -262,7 +273,7 @@
 #    endif
 #    include <intrin.h>
 
-#else  // non windows
+#else
 
 #    include <dlfcn.h>
 #    include <errno.h>
@@ -338,7 +349,9 @@
 
 #if CX_NEON
 #    include <arm_neon.h>
-#endif  // Primitive types
+#endif
+
+// Primitive types
 
 #if CX_COMPILER_MSVC
 #    if _MSC_VER < 1300
@@ -422,7 +435,9 @@ typedef b8 bool;
 #    else
 #        include <stdbool.h>
 #    endif
-#endif  // Extended language types
+#endif
+
+// Extended language types
 
 #ifndef CX_HAS_CHAR8
 #    if defined(__cpp_char8_t)
@@ -467,7 +482,9 @@ typedef b8 bool;
 #    else
 #        define CX_HAS_FLOAT128 0
 #    endif
-#endif  // Limits
+#endif
+
+// Limits
 
 #ifndef CX_LIMIT
 #    define CX_LIMIT 1
@@ -545,7 +562,9 @@ inline constexpr f32 f32_max = F32_MAX;
 inline constexpr f64 f64_min = F64_MIN;
 inline constexpr f64 f64_max = F64_MAX;
 #    endif
-#endif  // Core text macros
+#endif
+
+// Core text macros
 
 #ifndef LIBCX
 #    define LIBCX namespace cx
@@ -587,7 +606,9 @@ inline constexpr f64 f64_max = F64_MAX;
 #ifndef CX_UNIQ
 #    define CX__UNIQ(a, b) CX_JOIN2(a, b)
 #    define CX_UNIQ(base) CX__UNIQ(base, __COUNTER__)
-#endif  // Diagnostic modes
+#endif
+
+// Diagnostic modes
 
 #ifndef CX_DEBUG_ENABLED
 #    define CX_DEBUG_ENABLED 1
@@ -610,19 +631,19 @@ inline constexpr f64 f64_max = F64_MAX;
 #endif
 
 #ifndef cx_unreachable
-#    if CX_COMPILER_MSVC
-#        define cx_unreachable                                                                     \
-            do {                                                                                   \
-                cx_debug_trap();                                                                   \
-                __assume(0);                                                                       \
+    #if CX_COMPILER_MSVC
+        #define cx_unreachable   \
+            do {                 \
+                cx_debug_trap(); \
+                __assume(0);     \
             } while (0)
-#    else
-#        define cx_unreachable                                                                     \
-            do {                                                                                   \
-                cx_debug_trap();                                                                   \
-                __builtin_unreachable();                                                           \
+    #else
+        #define cx_unreachable           \
+            do {                         \
+                cx_debug_trap();         \
+                __builtin_unreachable(); \
             } while (0)
-#    endif
+    #endif
 #endif
 
 #ifndef cx_assert_handler
@@ -650,20 +671,19 @@ inline void cx_assert_handler(
 #ifndef cx_panic
 #    define cx_panic(msg, ...)                                                                     \
         do {                                                                                       \
-            cx_assert_handler("Panic", "", CX_FILE, i64(CX_LINE),                                  \
-                              msg __VA_OPT__(, ) __VA_ARGS__);                                     \
+            cx_assert_handler("Panic", "", CX_FILE, i64(CX_LINE), msg __VA_OPT__(, ) __VA_ARGS__); \
             cx_debug_trap();                                                                       \
         } while (0)
 #endif
 
 #ifndef cx_assert_msg
-#    define cx_assert_msg(cond, msg, ...)                                                          \
-        do {                                                                                       \
-            if (!(cond)) {                                                                         \
-                cx_assert_handler("Assertion Failure", STR_(cond), CX_FILE, i64(CX_LINE),          \
-                                  msg __VA_OPT__(, ) __VA_ARGS__);                                 \
-                cx_debug_trap();                                                                   \
-            }                                                                                      \
+#    define cx_assert_msg(cond, msg, ...)                                                 \
+        do {                                                                              \
+            if (!(cond)) {                                                                \
+                cx_assert_handler("Assertion Failure", STR_(cond), CX_FILE, i64(CX_LINE), \
+                                  msg __VA_OPT__(, ) __VA_ARGS__);                        \
+                cx_debug_trap();                                                          \
+            }                                                                             \
         } while (0)
 #endif
 
@@ -678,11 +698,11 @@ inline void cx_assert_handler(
 #endif
 
 #ifndef cx_assert_hard
-#    define cx_assert_hard(cond, msg, ...)                                                         \
-        do {                                                                                       \
-            if (!(cond)) {                                                                         \
-                cx_panic(msg __VA_OPT__(, ) __VA_ARGS__);                                          \
-            }                                                                                      \
+#    define cx_assert_hard(cond, msg, ...)                \
+        do {                                              \
+            if (!(cond)) {                                \
+                cx_panic(msg __VA_OPT__(, ) __VA_ARGS__); \
+            }                                             \
         } while (0)
 #endif
 

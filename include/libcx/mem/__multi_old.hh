@@ -467,7 +467,7 @@ inln cons fn _multi_bind_arr(mutaptr ptr, isize new_num) -> StaticArray<mutaptr,
 //     printf("ptr: %p    a[2]: %p\n", ptr, a[2]);
 // }
 
-#endif  // CX_TEST_MEM_MULTI
+#endif
 
 ///
 // template<typename... Ts> inln cons Res<mutaptr>

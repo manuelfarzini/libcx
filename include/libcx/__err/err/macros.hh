@@ -37,35 +37,37 @@
 #define cx_take_err cx::uti::take(err)
 
 #ifndef try_rethrow_as
-#    define CX__TRY_RETHROW_AS(val, _BLK_, R, uniq)                                                \
-        auto [val, CX_JOIN2(err, uniq)] = (_BLK_);                                                 \
-        if (CX_JOIN2(err, uniq)) {                                                                 \
-            return cx_res{R{}, cx::uti::take(CX_JOIN2(err, uniq))};                                \
+#    define CX__TRY_RETHROW_AS(val, _BLK_, R, uniq)                 \
+        auto [val, CX_JOIN2(err, uniq)] = (_BLK_);                  \
+        if (CX_JOIN2(err, uniq)) {                                  \
+            return cx_res{R{}, cx::uti::take(CX_JOIN2(err, uniq))}; \
         }
 #    define try_rethrow_as(val, _BLK_, R) CX__TRY_RETHROW_AS(val, _BLK_, R, __COUNTER__)
 #endif
 
 #ifndef try_rethrow
-#    define CX__TRY_RETHROW(val, _BLK_, uniq)                                                      \
-        auto [val, CX_JOIN2(err, uniq)] = (_BLK_);                                                 \
-        if (CX_JOIN2(err, uniq)) {                                                                 \
-            if cons (cx::uti::mv_ctble<plaint(val)>) {                                             \
-                return cx_res{cx::uti::take(val), cx::uti::take(CX_JOIN2(err, uniq))};             \
-            } else {                                                                               \
-                return cx_res{val, cx::uti::take(CX_JOIN2(err, uniq))};                            \
-            }                                                                                      \
+#    define CX__TRY_RETHROW(val, _BLK_, uniq)                                          \
+        auto [val, CX_JOIN2(err, uniq)] = (_BLK_);                                     \
+        if (CX_JOIN2(err, uniq)) {                                                     \
+            if cons (cx::uti::mv_ctble<plaint(val)>) {                                 \
+                return cx_res{cx::uti::take(val), cx::uti::take(CX_JOIN2(err, uniq))}; \
+            } else {                                                                   \
+                return cx_res{val, cx::uti::take(CX_JOIN2(err, uniq))};                \
+            }                                                                          \
         }
 #    define try_rethrow(val, _BLK_) CX__TRY_RETHROW(val, _BLK_, __COUNTER__)
 #endif
 
 #ifndef try_rethrow_empty
-#    define CX__TRY_VALUE(val, _BLK_, uniq)                                                        \
-        auto [val, CX_JOIN2(err, uniq)] = (_BLK_);                                                 \
-        if (CX_JOIN2(err, uniq)) {                                                                 \
-            return cx_res{cx_empty{}, cx::uti::take(CX_JOIN2(err, uniq))};                         \
+#    define CX__TRY_VALUE(val, _BLK_, uniq)                                \
+        auto [val, CX_JOIN2(err, uniq)] = (_BLK_);                         \
+        if (CX_JOIN2(err, uniq)) {                                         \
+            return cx_res{cx_empty{}, cx::uti::take(CX_JOIN2(err, uniq))}; \
         }
 #    define try_rethrow_empty(val, _BLK_) CX__TRY_VALUE(val, _BLK_, __COUNTER__)
-#endif  // #include "libcx/err/result_pair.hh"
+#endif
+
+// #include "libcx/err/result_pair.hh"
 // fn test_help() -> cx::err::ResultPair<int>
 // {
 //   return cx::err::ResultPair(42);

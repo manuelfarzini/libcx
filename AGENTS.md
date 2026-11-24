@@ -60,6 +60,53 @@ Existing low-level runtime and OS/ABI interfaces must be inspected in context.
 - `none` and `null` are both `ZeroType` values: use `none` for zero/no-error results and
   `null` for null pointers. Zero need not be a named error enumerator.
 
+### Macro layout and preprocessor comments
+
+- Keep a short macro definition and its replacement on one line when readable and within
+  100 columns. Compact syntax/keyword macros need not be expanded into statement-per-line
+  definitions. Preserve intentional expansion behavior, including error-propagation syntax.
+- For multiline definitions, indent the replacement normally and break at meaningful
+  expression/call boundaries. Keep related generated declarations or structured statements
+  on separate lines where that improves scanning; do not flatten them just because they fit.
+- Align continuation backslashes locally within each definition, one space after its longest
+  continued line. A single continuation needs only one space before `\`. Do not pad to a fixed
+  right margin, include the final noncontinued line in the alignment calculation, or align
+  across unrelated macros. The space and `\` count toward the line limit; no trailing spaces.
+- Preserve grouping by purpose. Put short, plain section comments above the section they
+  introduce, separated by a blank line. Never turn a standalone comment into a trailing
+  comment by changing or consuming its preceding newline.
+- Leave a blank line both before and after section labels such as `// Testing`.
+- When a call is followed by `or_return`, break before `or_return`; keep the assignment and
+  call together when that line fits. Use keyword macros such as `declt` rather than spelling
+  their language-keyword equivalents directly.
+- Conditional directives (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`) have no
+  trailing comments, except the `#endif` that closes the actual header include guard.
+  Move useful branch explanations to standalone comments beside the relevant branch, and
+  section labels above the following section. Keep namespace-closing comments as established.
+
+**Preferred:**
+
+```text
+#define or_return ; if (err) unlike return
+
+#define CX_DEFINE_PAIR(T) \
+    using First = T;      \
+    using Second = T
+
+// Feature operations
+
+#if CX_FEATURE
+<declarations...>
+#endif
+
+}       // namespace cx
+#endif  // CX_EXAMPLE_HH
+```
+
+The feature declarations are schematic; the final `#endif` represents the surrounding
+header guard. **Avoid:** distant right-margin backslashes, padding unrelated macros to the
+same column, `#endif  // Next section`, or comments appended to feature-condition directives.
+
 ### Boolean types
 
 - Use `b32` for ordinary boolean parameters, return values, local variables, and fields.
@@ -85,6 +132,16 @@ multiline `if`, `for`, `while`, and similar conditions put the opening brace on 
 Keep `else` attached to the preceding closing brace. Lambda, `catch`, `while`, case-label, and
 `extern` braces follow the same compact style. Empty records stay compact. Traits/concepts can
 use compact braces.
+
+For member operators defined inside a struct, keep the complete definition on one line
+when it fits within 100 columns. Related overloads form a family (for example, const and
+non-const `operator[]`): if any overload cannot fit on one line, use multiline definitions
+for the whole family. This is a narrow exception to the ordinary function-brace convention;
+it does not apply to free operators or unrelated member functions.
+
+Apply the same family-layout rule to the accepted iterator members (`begin`/`end`, including
+const overloads): keep the complete family on one line per member when all definitions fit;
+otherwise format the family consistently as multiline definitions.
 
 `clang-format` supplies the supported baseline, including multiline control-statement braces.
 It cannot express the complete signature decision tree or documentation contracts below;
@@ -164,8 +221,11 @@ The template declaration is considered independently. The limit is 100 columns, 
 1. If the complete signature fits on one line, keep it there and put `{` on the next line.
 2. If only the trailing `with` causes overflow, keep the rest of the signature on one line,
    move `with` to a separate line indented four spaces, and put `{` on the following line.
-3. Otherwise wrap the parameters, one per line. Keep `(` attached to the function name and
-   start the closing line with `)`, followed by qualifiers and the return type. If that line,
+3. Otherwise put `(` at the end of the first line. Keep the parameters together on the next
+   line when they fit within 100 columns and no more than one parameter has a default value.
+   If they do not fit, or two or more parameters have defaults, put one parameter per line.
+   Keep `(` attached to the function name and start the closing line with `)`, followed by
+   qualifiers and the return type. If that line,
    its optional `with`, and the final ` {` fit within 100 columns, put `{` on that same line.
    This rule applies both with and without a constraint; include the space and brace in the
    column count. Without a constraint, keep a separate brace only if adding ` {` would overflow
@@ -177,7 +237,9 @@ The template declaration is considered independently. The limit is 100 columns, 
 5. Independently, wrap an overlong `template<...>` list one parameter per line, with `>` on
    its own line. A multiline template alone does not change the function's brace placement.
 
-Align multiline parameter names and defaults. The following are schematic layouts, not C++
+Align multiline parameter names and defaults. A single trailing default is allowed in a
+packed parameter line; multiple defaulted parameters require one parameter per line. The
+following are schematic layouts, not C++
 declarations or new APIs: `<templates>` stands for a template declaration, `<attributes>`
 for the applicable semantic keywords/attributes, and other placeholders for actual text.
 Choose the case from the length of the expanded text, not the short placeholder spelling.
@@ -332,6 +394,17 @@ operations, and routine RAII. Keep operator overloading minimal; equality and or
 functions outside the struct, not friends. Iterator/range member support remains provisional.
 `defer` is an accepted narrow destructor-based scope-exit exception, not a precedent for
 routine RAII or implicit resource ownership.
+
+### Preconditions and recoverable failures
+
+Do not turn caller-contract violations or extreme, unrepresentable requests into routine
+recoverable branches merely for defensive programming. State genuine caller preconditions in
+`@req` and check them with `cx_assert` when appropriate. Keep `ErrorCode` handling for actual
+recoverable operational failures, especially allocator failures, and preserve the documented
+failure-state guarantees. Do not add repetitive range/conversion checks when representability
+is a caller precondition; avoid signed/unsigned conversion scaffolding that exists only to
+defend against out-of-contract values. Distinguish this from overflow that can occur in normal
+valid operation and must be prevented to preserve memory safety.
 
 ### Memory, lifetime, and ownership
 
@@ -489,13 +562,18 @@ use `__<name>_old.<extension>`, for example `arr/__multi_array_old.hh`. Update i
 file-path comments, and include guards when moving files. Prototype markers indicate work
 status, not additional C++ namespaces, and do not imply the remaining code is finished.
 
-At module header closures, align namespace and include-guard comments with `//` in column 9:
+At module header closures, keep namespace and include-guard closures adjacent, with their
+comments aligned consistently for visual grouping. The point is visual order, not enforcing
+column 9:
 
 ```cpp
 }       // namespace mem
 }       // namespace cx
 #endif  // CX_MEM_ALLOCATOR_HH
 ```
+
+Keep section labels such as `// Testing` separated from neighboring code by a blank line
+before and after the label.
 
 ### Local validation tests
 
@@ -527,6 +605,8 @@ At module header closures, align namespace and include-guard comments with `//` 
   `ZeroType`, `none`, and `null` for their distinct zero/no-error/null semantics.
 - Retain the existing `<initializer_list>` dependency for now; its replacement is deferred.
 - The iterator/range/member-operator API remains a separate design discussion.
+- `CX_UNDEF_KEYWORDS` is unresolved: macro expansion cannot execute `#undef` directives.
+  Formatting its replacement does not make it operational; decide its replacement separately.
 - The granularity of struct `@rep`/`@inv` and whether mundane errors need `@ret` remain
   subject to review. Verify external documentation-tool compatibility if machine parsing
   is required.

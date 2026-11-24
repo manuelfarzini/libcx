@@ -488,7 +488,7 @@ CX_TEST_DEFINE(multi_array) {
     CX_TEST_CASE(multi_array_declare_macro);
 }
 
-#endif  // CX_TEST_MULTI_ARRAY
+#endif
 
 }       // namespace arr
 }       // namespace cx

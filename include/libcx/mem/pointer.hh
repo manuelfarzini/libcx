@@ -33,7 +33,7 @@ inline namespace mem {
 **/
 inln cons fn align_up(mutaptr ptr, isize aln) noexce -> mutaptr
 {
-    // assert(uti::is_power_of_two(aln));
+    cx_assert(aln > 0 && (aln & (aln - 1)) == 0);
     return mutaptr((uptr(ptr) + (aln - 1)) & ~(aln - 1));
 }
 
@@ -49,7 +49,7 @@ inln cons fn align_up(mutaptr ptr, isize aln) noexce -> mutaptr
 **/
 inln cons fn align_up(uptr ptr, isize aln) noexce -> uptr
 {
-    // cx_assert(is_power_of_two(aln));  // XXX:(manu)
+    cx_assert(aln > 0 && (aln & (aln - 1)) == 0);
     return (ptr + (aln - 1)) & ~(uptr(aln - 1));
 }
 
@@ -65,7 +65,7 @@ inln cons fn align_up(uptr ptr, isize aln) noexce -> uptr
 **/
 inln cons fn align_up(isize off, isize aln) noexce -> isize
 {
-    // assert(uti::is_power_of_two(aln));
+    cx_assert(aln > 0 && (aln & (aln - 1)) == 0);
     return (off + (aln - 1)) & ~(aln - 1);
 }
 
@@ -154,7 +154,7 @@ inln cons fn ptr_diff(auto* beg, auto* end) noexce -> isize
     Tags the given pointer with the given `tag`.
     @arg
     - `ptr`: the pointer.
-    - `tag`: the tag.
+    - `msk`: bits removed from the pointer representation.
     @ret
     - The tagged pointer.
 **/

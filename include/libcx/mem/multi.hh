@@ -11,6 +11,7 @@
 namespace cx {
 inline namespace mem {
 
+/** Returns the maximum alignment required by the row types, including `DEF_ALIGN`. **/
 template<typename... Ts>
 inln cons fn multi_align_of() noexce -> isize
 {
@@ -19,21 +20,30 @@ inln cons fn multi_align_of() noexce -> isize
     return align;
 }
 
+/** Returns the allocation size for `num` elements in each row. **/
 template<typename... Ts>
 inln cons fn multi_size_of(isize num) noexce -> isize
 {
     cx_assert(num >= 0);
     isize off = 0;
-    ((off = align_up(off, align_of(Ts)), off += num * size_of(Ts)), ...);
+    auto size_one = [&]<typename T>() {
+        cx_assert(off <= ISIZE_MAX - (align_of(T) - 1));
+        off = align_up(off, align_of(T));
+        cx_assert(num <= (ISIZE_MAX - off) / size_of(T));
+        off += num * size_of(T);
+    };
+    (size_one.template operator()<Ts>(), ...);
     return off;
 }
 
+/** Returns the next row's aligned offset after a region of `num` elements. **/
 template<typename T, typename U>
 inln cons fn multi_align_up_next(isize off, isize num) noexce -> isize
 {
     return align_up(off + num * size_of(T), align_of(U));
 }
 
+/** Binds row pointers into the shared allocation at the requested capacity. **/
 template<typename... Ts>
 inln cons fn multi_bind(mutaptr ptr, isize cap) noexce -> Tuple<Ts*...>
 {
@@ -46,6 +56,7 @@ inln cons fn multi_bind(mutaptr ptr, isize cap) noexce -> Tuple<Ts*...>
     return {bind_one.template operator()<Ts>()...};
 }
 
+/** Copies `num` values per row between shared multi-row allocations. **/
 template<PassiveValue... Ts>
 inln fn multi_mem_copy(
     mutaptr  dst,
@@ -69,12 +80,14 @@ inln fn multi_mem_copy(
     (copy_one.template operator()<Ts>(), ...);
 }
 
+/** Copies `num` values per row between equally sized shared allocations. **/
 template<PassiveValue... Ts>
 inln fn multi_mem_copy(mutaptr dst, readptr src, isize num) noexce -> void
 {
     multi_mem_copy<Ts...>(dst, num, src, num, num);
 }
 
+/** Relocates each live row while preserving its alignment at the new capacity. **/
 template<PassiveValue... Ts>
 inln priv fn multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num) noexce -> void
 {
@@ -98,6 +111,7 @@ inln priv fn multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num
     }
 }
 
+/** Value-initializes `num` values in each row starting at `beg`. **/
 template<PassiveValue... Ts>
 inln fn multi_init_value(mutaptr ptr, isize cap, isize beg, isize num) noexce -> void
 {
@@ -111,6 +125,7 @@ inln fn multi_init_value(mutaptr ptr, isize cap, isize beg, isize num) noexce ->
     (init_one.template operator()<Ts>(), ...);
 }
 
+/** Zeroes `num` values in each row starting at `beg`. **/
 template<PassiveValue... Ts>
 inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> void
 {
@@ -125,43 +140,61 @@ inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> v
     (zero_one.template operator()<Ts>(), ...);
 }
 
+/**
+    Asserts that the layout for `cap` elements per row fits in `isize`.
+    @req
+    - `cap` is positive and the computed size of all rows is representable by `isize`.
+**/
 template<typename... Ts>
-inln priv fn multi_valid_capacity(isize cap) noexce -> b32
+inln priv fn multi_assert_capacity(isize cap) noexce -> void
 {
-    if (cap <= 0) {
-        return false;
-    }
+    cx_assert(cap > 0);
     isize off = 0;
-    b32 valid = true;
     auto check_one = [&]<typename T>() {
         isize padding = align_of(T) - 1;
-        if (!valid || off > ISIZE_MAX - padding) {
-            valid = false;
-            return;
-        }
+        cx_assert(off <= ISIZE_MAX - padding);
         off = align_up(off, align_of(T));
-        if (cap > (ISIZE_MAX - off) / size_of(T)) {
-            valid = false;
-            return;
-        }
+        cx_assert(cap <= (ISIZE_MAX - off) / size_of(T));
         off += cap * size_of(T);
     };
     (check_one.template operator()<Ts>(), ...);
-    return valid;
 }
 
+/**
+    Allocates one aligned block containing `cap` elements per row.
+    @arg
+    - `a`: allocator for the shared block.
+    - `cap`: capacity of each row.
+    - `flags`: allocation flags.
+    @req
+    - `cap` is positive and the combined layout size is representable by `isize`.
+    @ret
+    - The allocation and `none`, or an allocator error.
+**/
 template<PassiveValue... Ts>
 inln fn multi_mem_alloc(
     Allocator  a,
     isize      cap,
     AllocFlag  flags  = AllocFlag_Default
 ) noexce -> Res<mutaptr, ErrorCode> {
-    if (!multi_valid_capacity<Ts...>(cap)) {
-        return {null, Invalid_Arg};
-    }
+    multi_assert_capacity<Ts...>(cap);
     return mem_alloc(a, multi_size_of<Ts...>(cap), multi_align_of<Ts...>(), flags);
 }
 
+/**
+    Resizes shared row storage, preserving `len` values per row on success.
+    @arg
+    - `a`: allocator that owns `ptr`.
+    - `ptr`: shared allocation, or null to allocate.
+    - `old_cap`: old capacity of each row.
+    - `new_cap`: requested capacity of each row.
+    - `len`: number of live values per row to preserve.
+    - `flags`: controls initialization of newly added bytes.
+    @req
+    - The combined layout for positive capacities is representable by `isize`.
+    @ret
+    - The resized block and `none`, or the allocator error with the original block retained.
+**/
 template<PassiveValue... Ts>
 inln fn multi_mem_resize(
     Allocator  a,
@@ -171,8 +204,12 @@ inln fn multi_mem_resize(
     isize      len,
     AllocFlag  flags  = AllocFlag_None
 ) noexce -> Res<mutaptr, ErrorCode> {
-    if (!multi_valid_capacity<Ts...>(new_cap) || len < 0 || len > old_cap || len > new_cap) {
-        return {ptr, Invalid_Arg};
+    if (new_cap <= 0 || len < 0 || len > old_cap || len > new_cap) {
+        return {ptr, Err_InvalidArg};
+    }
+    multi_assert_capacity<Ts...>(new_cap);
+    if (ptr != null) {
+        multi_assert_capacity<Ts...>(old_cap);
     }
     if (ptr == null) {
         return multi_mem_alloc<Ts...>(a, new_cap, flags);
@@ -181,10 +218,10 @@ inln fn multi_mem_resize(
     if (compact) {
         multi_relayout<Ts...>(ptr, old_cap, new_cap, len);
     }
-    auto [buf, err] =
-        mem_resize(a, ptr, multi_size_of<Ts...>(old_cap), multi_size_of<Ts...>(new_cap),
-                   multi_align_of<Ts...>(), AllocFlag_None);
-    if (err) {
+    auto [buf, err] = mem_resize(
+        a, ptr, multi_size_of<Ts...>(old_cap), multi_size_of<Ts...>(new_cap),
+        multi_align_of<Ts...>(), AllocFlag_None
+    ) or_else {
         if (compact) {
             multi_relayout<Ts...>(ptr, new_cap, old_cap, len);
         }
@@ -198,6 +235,8 @@ inln fn multi_mem_resize(
     }
     return {buf, none};
 }
+
+// Testing
 
 #if defined(CX_TEST_MEM_MULTI)
 CX_TEST_DEFINE(mem_multi_basic)

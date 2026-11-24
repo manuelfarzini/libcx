@@ -10,12 +10,22 @@
 #include "libcx/uti/members.hh"
 #include "libcx/uti/compare.hh"
 #include "libcx/mem/common.hh"
+#include "libcx/arr/slice.hh"
 
 namespace cx {
 inline namespace arr {
 
 /// Contiguous `buf`fer of `T` objects with a fixed `cap`acity `C`
 /// and a `len`gth indicating current active elements.
+/**
+    Fixed-capacity inline storage with a runtime number of live elements.
+    @par
+    - `Tp`: passive element type.
+    - `Cap`: positive element capacity.
+    - `Sz`: length type.
+    @inv
+    - `0 <= len <= cap`.
+**/
 template<typename Tp, usize Cap, typename Sz = usize>
 struct InlineArray
 {
@@ -28,31 +38,13 @@ struct InlineArray
     Elem                     buf[Cap]{};
     Size                     len{};
 
-    inln cons fn operator[](usize const i) noexce -> Elem&
-    {
-        return buf[i];
-    }
-    inln cons fn operator[](usize const i) const noexce -> Elem const&
-    {
-        return buf[i];
-    }
+    inln cons fn operator[](usize const i) noexce -> Elem& { return buf[i]; }
+    inln cons fn operator[](usize const i) const noexce -> Elem const& { return buf[i]; }
 
-    inln cons fn begin() noexce -> Iter
-    {
-        return buf;
-    }
-    inln cons fn end() noexce -> Iter
-    {
-        return buf + len;
-    }
-    inln cons fn begin() const noexce -> Kter
-    {
-        return buf;
-    }
-    inln cons fn end() const noexce -> Kter
-    {
-        return buf + len;
-    }
+    inln cons fn begin() noexce -> Iter { return buf; }
+    inln cons fn end() noexce -> Iter { return buf + len; }
+    inln cons fn begin() const noexce -> Kter { return buf; }
+    inln cons fn end() const noexce -> Kter { return buf + len; }
 };
 
 CX_CONCEPT_GEN_TEMPL(InlineArray, is_inline_array, SomeInlineArray,
@@ -61,7 +53,7 @@ CX_CONCEPT_GEN_TEMPL(InlineArray, is_inline_array, SomeInlineArray,
 /// Equality operator.
 cons fn operator==(SomeInlineArray auto const& a, SomeInlineArray auto const& b) noexce -> b32
 {
-    if (&a == &b) {
+    if (readptr(&a) == readptr(&b)) {
         return true;
     }
     if (a.len != b.len) {
@@ -101,15 +93,26 @@ cons fn operator<=>(SomeInlineArray auto const& a, SomeInlineArray auto const& b
     }
     return 0;
 }
+
 // Inline Array public API
 
+/** Constructs an inline array from the supplied values. **/
+template<typename E, typename... Es>
+cons fn inline_array(E&& value, Es&&... values) noexce -> InlineArray<PlainT<E>, 1 + sizeof...(Es)>
+    with (PassiveValue<PlainT<E>> && (same_as<PlainT<E>, PlainT<Es>> && ...))
+{
+    return {{forward<E>(value), forward<Es>(values)...}, 1 + sizeof...(Es)};
+}
+
 /// Returns `true` if the array is empty.
+/** Returns whether `arr` contains no live elements. **/
 cons fn is_empty(SomeInlineArray auto arr) noexce -> b32
 {
     return arr.len == 0;
 }
 
 /// Returns `true` if the array is full.
+/** Returns whether `arr` has reached its fixed capacity. **/
 cons fn is_full(SomeInlineArray auto arr) noexce -> b32
 {
     return arr.len == arr.cap;
@@ -154,7 +157,7 @@ cons fn push_back(Arr& arr, Size num, Args&&... args) noexce -> ErrorCode
         return none;
     }
     if (num < 0 || num > arr.cap - arr.len) {
-        return Invalid_Arg;
+        return Err_InvalidArg;
     }
     init_args<ElemIn<Arr>>(&arr.buf[arr.len], num, args...);
     arr.len += num;
@@ -247,6 +250,8 @@ cons fn insert(Arr& arr, Elm&& elm, Cmp cmp = lne) noexce -> isize
         return -1;
     }
 
+    ElemIn<Arr> value = elm;
+
     isize i = arr::find(arr, elm, cmp);
     if (i >= 0) {
         return -1;
@@ -257,25 +262,171 @@ cons fn insert(Arr& arr, Elm&& elm, Cmp cmp = lne) noexce -> isize
         arr[j] = arr[j - 1];
     }
 
-    arr[i] = elm;
+    mem_copy(arr.buf + i, &value, 1);
     arr.len++;
     return i;
 }
 
-// cons fn remove(SomeInlineArray auto& arr, KeyIn(arr) key) -> isize {
-// }
+template<SomeInlineArray Arr>
+inln cons fn slice(Arr& arr) noexce -> Slice<rm_ptr<declt(arr.begin())>>
+{
+    return {arr.begin(), isize(arr.len)};
+}
+
+template<SomeInlineArray Arr>
+inln cons fn slice(Arr& arr, isize lo, isize hi) noexce -> declt(slice(arr))
+{
+    return slice(slice(arr), lo, hi);
+}
+
+/** Discards all live elements without changing storage or capacity. **/
+template<SomeInlineArray Arr>
+inln fn clear(Arr& arr) noexce -> void
+{
+    arr.len = 0;
+}
+
+/** Sets each live element to `value`. **/
+template<SomeInlineArray Arr>
+inln fn fill(Arr& arr, ElemIn<Arr> value) noexce -> void
+{
+    fill(slice(arr), value);
+}
+
+/** Copies up to the fixed array's live length; returns the number copied. **/
+template<SomeInlineArray Arr, typename E>
+inln fn copy(Arr& arr, Slice<E> src) noexce -> isize with same_as<ElemIn<Arr> const, E const>
+{
+    return copy(slice(arr), src);
+}
+
+/** Changes logical length within fixed capacity, value-initializing newly exposed elements. **/
+template<SomeInlineArray Arr>
+fn resize(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
+{
+    if (new_len < 0 || new_len > arr.cap) {
+        return Err_InvalidArg;
+    }
+    if (new_len > arr.len) {
+        init_value<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len);
+    }
+    arr.len = new_len;
+    return none;
+}
+
+/**
+    Inserts a range at `index`, supporting self-insertion without allocation.
+    @req
+    - For positive `count`, an external, non-null `src` provides that many live,
+      aligned, accessible elements.
+    @ret
+    - Invalid bounds, internal source ranges, or insufficient capacity return `Err_InvalidArg`.
+    - A null source with positive `count` returns `Err_NullPtr`; failures leave `arr` unchanged.
+**/
+template<SomeInlineArray Arr>
+fn insert_at(Arr& arr, isize index, ElemIn<Arr> const* src, isize count) noexce -> ErrorCode
+{
+    using Elem = ElemIn<Arr>;
+    if (index < 0 || index > isize(arr.len) || count < 0 || count > isize(arr.cap - arr.len)) {
+        return Err_InvalidArg;
+    }
+    if (count == 0) {
+        return none;
+    }
+    if (src == null) {
+        return Err_NullPtr;
+    }
+    isize source_offset = -1;
+    if (uptr(src) >= uptr(arr.buf) &&
+        uptr(src) - uptr(arr.buf) < uptr(arr.cap) * size_of(Elem))
+    {
+        source_offset = isize((uptr(src) - uptr(arr.buf)) / size_of(Elem));
+        if (source_offset > isize(arr.len) || count > isize(arr.len) - source_offset) {
+            return Err_InvalidArg;
+        }
+    }
+    insert_elements(arr.buf, isize(arr.len), index, src, count, source_offset);
+    arr.len += count;
+    return none;
+}
+
+template<SomeInlineArray Arr>
+inln fn insert_at(Arr& arr, isize index, ElemIn<Arr> value) noexce -> ErrorCode
+{
+    return insert_at(arr, index, &value, 1);
+}
+
+template<SomeInlineArray Arr, typename E>
+inln fn insert_at(Arr& arr, isize index, Slice<E> src) noexce -> ErrorCode
+    with same_as<ElemIn<Arr> const, E const>
+{
+    return insert_at(arr, index, src.ptr, src.len);
+}
+
+template<SomeInlineArray Arr, typename E>
+inln fn append(Arr& arr, E const* src, isize count) noexce -> ErrorCode
+    with same_as<ElemIn<Arr>, E>
+{
+    return insert_at(arr, isize(arr.len), src, count);
+}
+
+template<SomeInlineArray Arr>
+inln fn append(Arr& arr, ZeroType, isize count) noexce -> ErrorCode
+{
+    return insert_at(arr, isize(arr.len), cast(ElemIn<Arr> const*, null), count);
+}
+
+template<SomeInlineArray Arr, typename E>
+inln fn append(Arr& arr, Slice<E> src) noexce -> ErrorCode with same_as<ElemIn<Arr> const, E const>
+{
+    return append(arr, src.ptr, src.len);
+}
+
+/** Appends one value, returning `Err_InvalidArg` when the fixed capacity is full. **/
+template<SomeInlineArray Arr>
+inln fn push_tail(Arr& arr, ElemIn<Arr> value) noexce -> ErrorCode
+{
+    return insert_at(arr, isize(arr.len), &value, 1);
+}
+
+template<SomeInlineArray Arr>
+fn ordered_remove(Arr& arr, isize index, isize count = 1) noexce -> ErrorCode
+{
+    if (index < 0 || index > isize(arr.len) || count < 0 || count > isize(arr.len) - index) {
+        return Err_InvalidArg;
+    }
+    if (count > 0 && index + count < isize(arr.len)) {
+        mem_move(arr.buf + index, arr.buf + index + count, arr.len - index - count);
+    }
+    arr.len -= count;
+    return none;
+}
+
+template<SomeInlineArray Arr>
+fn unordered_remove(Arr& arr, isize index) noexce -> ErrorCode
+{
+    if (index < 0 || index >= isize(arr.len)) {
+        return Err_InvalidArg;
+    }
+    arr.len--;
+    if (index < isize(arr.len)) {
+        mem_move(arr.buf + index, arr.buf + arr.len, 1);
+    }
+    return none;
+}
+
 // Testing
 
 #if defined(CX_TEST_INLINE_ARRAY)
 
-fn test_inline_array_compare() -> void
+CX_TEST_DEFINE(inline_array_compare)
 {
     using namespace cx;
     InlineArray<i32, 8> a{};
-    static_assert(same_as<decltype(a == a), b32>);
-    static_assert(same_as<decltype(a != a), b32>);
+    static_assert(same_as<declt(a == a), b32>);
+    static_assert(same_as<declt(a != a), b32>);
     cx_assert_hard(a == a && !(a != a), "Invalid equality comparison");
-    cx_assert_hard(!push_back(a, isize(1), i32(42)), "Validation failed");
+    cx_assert_hard(!push_back(a, usize(1), i32(42)), "Validation failed");
     InlineArray<i32, 6> b{};
     b32 x = a > b;
     cx_assert_hard(x, "Validation failed");

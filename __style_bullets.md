@@ -113,6 +113,9 @@
 - Empty functions follow the same signature-based brace rules as nonempty functions.
 - Empty records may remain compact.
 - Avoid mechanically applying clang-format rules when they conflict with the established custom conventions.
+- For member operators defined inside a struct, keep the complete definition on one line if it fits within 100 columns.
+- Related overloads form a family, such as const and non-const `operator[]`. If any overload cannot fit on one line, use multiline definitions for the whole family. Apply the same rule to accepted iterator-member families (`begin`/`end` and const overloads).
+- This is a narrow exception to the ordinary function-brace convention, not applicable to free operators or unrelated member functions.
 
 ## 7. Function signatures
 
@@ -120,7 +123,7 @@
 - Count the entire signature, including indentation, attributes, qualifiers, return type, and constraints; the 100-column limit is inclusive. Consider the template declaration independently.
 - If the complete signature fits on one line, keep it there and put `{` on the following line.
 - If only `with` causes overflow, keep the remaining signature on one line, move `with` to a separate line indented four spaces, and put `{` on the following line.
-- Otherwise put parameters one per line, with `)` starting the closing line. If qualifiers, return type, optional `with`, and the final ` {` fit on that line, keep the brace inline. Count the space and brace too; this applies with or without constraints.
+- Otherwise put `(` at the end of the first line. Pack all parameters on the next line if they fit within 100 columns and at most one parameter has a default. If they do not fit, or two or more parameters have defaults, put one parameter per line. Start the closing line with `)`; if qualifiers, return type, optional `with`, and the final ` {` fit on that line, keep the brace inline. Count the space and brace too; this applies with and without constraints.
 - Without a constraint, keep a separate brace only when adding ` {` would overflow the closing line.
 - Keep the opening parenthesis attached to the function name.
 - Keep qualifiers and return type with the closing parenthesis. If the constraint cannot share that line with ` {`, move `with` to its own line indented four spaces and put `{` on the following line.
@@ -129,6 +132,8 @@
 - Maintain the specified order of formatting transformations rather than wrapping arbitrarily.
 - Preserve consistent indentation of continuation lines.
 - Use `noexce` and other semantic macros according to the existing API conventions.
+- Use the project's keyword macros such as `declt` rather than spelling the corresponding language keyword directly.
+- When a call is followed by `or_return`, break before `or_return`; keep the assignment and call together when their line fits.
 
 Single-line signature:
 
@@ -262,6 +267,10 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Keep compiler-specific facilities encapsulated or clearly identified where appropriate.
 - Treat `cx_assume` as an optimization facility, not as error handling or input validation.
 - Use optimization assumptions only when their preconditions are genuinely established.
+- Keep short, readable macro definitions and replacements on one line within 100 columns, including intentional compact syntax/keyword macros.
+- In multiline definitions, indent the replacement normally and wrap at meaningful expression/call boundaries. Preserve useful separate generated declarations and structured statements.
+- Align continuation backslashes within each definition, one space after its longest continued line; for a single continuation, use one space before `\`. Do not align against the final noncontinued line, a fixed right margin, or unrelated macros. Count the space/backslash toward the line limit and leave no trailing whitespace.
+- Preserve macro expansion behavior while formatting; do not rewrite intentional error-propagation syntax or imply that expansion can execute preprocessor directives.
 
 ## 11. Namespaces and modules
 
@@ -384,6 +393,8 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Use `cx_assert` to verify programmer preconditions during development.
 - Use `cx_assert` to verify representation invariants and internal assumptions.
 - Soft assertions may replace runtime branching for conditions guaranteed by the caller's contract.
+- Do not add recoverable branches solely for extreme values outside documented caller contracts; state representability/range preconditions in `@req` and use `cx_assert` when appropriate.
+- Keep recoverable errors for genuine operational failures, especially allocator failures. Prevent overflow possible during otherwise valid operations, but avoid signed/unsigned conversion scaffolding added only for out-of-contract inputs.
 - Do not use soft assertions as the sole handling of genuinely recoverable runtime failures.
 - Use hard assertions or fatal handling when failure must remain observable in release.
 - Use `cx_assume` only to communicate established facts to the optimizer.
@@ -479,10 +490,32 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Use inline comments only when they add meaningful information.
 - Separate inline comments from the preceding code by exactly two spaces.
 - Avoid unnecessary commentary describing self-evident statements.
+- Leave a blank line both before and after a section label such as `// Testing`.
 - Avoid decorative separator comments made of repeated hyphens or other characters.
 - Do not use comments as substitutes for clear naming.
 - Prefer comments that explain assumptions, rationale, or non-obvious behavior.
 - Avoid stale or speculative commentary.
+- Put plain section labels above the section they introduce, separated by a blank line. Never absorb a standalone comment into a preceding directive by changing its newline.
+- No trailing comments on conditional directives (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`), except the closing `#endif` of the actual header include guard. Keep useful branch explanations as standalone comments; namespace-closing comments remain.
+
+Preferred local macro alignment and section placement:
+
+```text
+#define or_return ; if (err) unlike return
+
+#define CX_DEFINE_PAIR(T) \
+    using First = T;      \
+    using Second = T
+
+#endif
+
+// Next section
+
+<declarations...>
+```
+
+Avoid right-margin padding and `#endif  // Next section`; retain `#endif  // <HEADER_GUARD>`
+only for the real include-guard closure and retain the established namespace comments.
 
 ## 24. Annotation comments
 
@@ -514,7 +547,7 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Place miscellaneous helpers and utilities afterward where appropriate.
 - Retain test-related code only where the repository's established organization warrants it.
 - Keep namespace and include-guard closure clear and consistent.
-- **At the end of a header belonging to a module, align the trailing `// namespace ...` comments and the `#endif` guard comment in the same column.** Specifically, the `//` begins in column 9 (seven spaces after `}` and two after `#endif`), as in:
+- At module-header closures, keep namespace and include-guard closures adjacent and align their comments consistently for visual grouping. Column 9 is an example, not a required column:
 
   ```cpp
   }       // namespace mem
@@ -570,3 +603,4 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Keep the existing `<initializer_list>` dependency for now; replacing it is deferred.
 - Existing source files may require gradual migration to the new documentation conventions.
 - Unresolved implementation questions should remain explicitly provisional rather than being presented as finalized global rules.
+- `CX_UNDEF_KEYWORDS` remains unresolved: macro-expanded `#undef` tokens do not execute directives; its replacement needs a separate decision.
