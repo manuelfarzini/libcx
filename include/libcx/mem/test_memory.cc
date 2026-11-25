@@ -1,5 +1,3 @@
-#include <stdio.h>
-
 #include "libcx/mem/multi.hh"
 
 int main()

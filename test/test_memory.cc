@@ -4,7 +4,7 @@
 
 using namespace cx;
 
-priv fn overlapping_moves(TestState& test) noexce -> void
+intern fn overlapping_moves(TestState& test) noexce -> void
 {
     constexpr isize capacity = 12;
     for (isize src = 0; src <= capacity; ++src) {
@@ -28,7 +28,7 @@ priv fn overlapping_moves(TestState& test) noexce -> void
     }
 }
 
-priv fn byte_ranges(TestState& test) noexce -> void
+intern fn byte_ranges(TestState& test) noexce -> void
 {
     u8 buf[67];
     u8 src[]{3, 1, 4};
@@ -47,7 +47,7 @@ priv fn byte_ranges(TestState& test) noexce -> void
     CX_CHECK(test, buf[1] == 3 && buf[2] == 1 && buf[3] == 4);
 }
 
-priv fn heap_resize_boundaries(TestState& test) noexce -> void
+intern fn heap_resize_boundaries(TestState& test) noexce -> void
 {
     auto alc = heap_allocator();
     auto [empty, empty_err] = mem_alloc(alc, 0);
@@ -75,7 +75,7 @@ priv fn heap_resize_boundaries(TestState& test) noexce -> void
     }
 }
 
-priv fn arena_boundaries(TestState& test) noexce -> void
+intern fn arena_boundaries(TestState& test) noexce -> void
 {
     Arena arena{};
     auto alc = arena_allocator(arena);
@@ -107,7 +107,7 @@ priv fn arena_boundaries(TestState& test) noexce -> void
     CX_CHECK(test, byteptr(reused)[0] == 0);
 }
 
-priv fn multi_row_layout(TestState& test) noexce -> void
+intern fn multi_row_layout(TestState& test) noexce -> void
 {
     struct alignas(128) Wide
     {

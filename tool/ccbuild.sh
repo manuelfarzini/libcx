@@ -18,19 +18,6 @@ check_cmake() {
   fi
 }
 
-# Read project name robustly (prefer CMakeCache if configured)
-get_project_name() {
-  if [[ -f "$BUILD_DIR/CMakeCache.txt" ]]; then
-    awk -F= '/^CMAKE_PROJECT_NAME:STATIC=/{print $2; exit}' "$BUILD_DIR/CMakeCache.txt" || true
-  else
-    # Fallback: parse first project(...) occurrence
-    grep -iE '^[[:space:]]*project\(' CMakeLists.txt \
-      | head -n 1 \
-      | sed -E 's/^[[:space:]]*project\(([^ )]+).*$/\1/I' \
-      || true
-  fi
-}
-
 configure() {
   check_cmake || return 1
   cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
@@ -72,40 +59,15 @@ cccleanall() {
 }
 
 ccbuild() {
-  check_cmake || return 1
-
   configure
 
-  local project_name
-  project_name="$(get_project_name)"
-  if [[ -z "${project_name}" ]]; then
-    echo "Error: could not determine project name."
-    return 1
-  fi
-
-  echo "Building main project: $project_name ($BUILD_TYPE mode)..."
-  cmake --build "$BUILD_DIR" --target "$project_name" --parallel "$CPU_CORES"
-}
-
-ccrun() {
-  ccbuild
-
-  local project_name
-  project_name="$(get_project_name)"
-  local executable="./$BUILD_DIR/bin/$project_name"
-
-  if [[ -x "$executable" ]]; then
-    echo "Running $project_name..."
-    "$executable"
-  else
-    echo "Error: executable not found: $executable"
-    return 1
-  fi
+  echo "Building libcx_io ($BUILD_TYPE mode)..."
+  cmake --build "$BUILD_DIR" --target libcx_io --parallel "$CPU_CORES"
 }
 
 ccrebuild() {
   cccleanall
-  ccrun
+  ccbuild
 }
 
 cctest() {
@@ -131,4 +93,3 @@ cctest() {
     "$test_exec" --reporter console --success --colour-mode ansi
   done < <(find "$BUILD_DIR/bin" -maxdepth 1 -type f -perm -111 -name 'test_*' | sort)
 }
-

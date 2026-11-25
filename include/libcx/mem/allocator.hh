@@ -9,10 +9,6 @@
 #include "libcx/mem/common.hh"
 #include "libcx/mem/pointer.hh"
 
-#if CX_SYSTEM_WIN
-#    include <malloc.h>
-#endif
-
 namespace cx {
 inline namespace mem {
 
@@ -237,134 +233,136 @@ fn heap_allocator_proc(
 ) noexce -> Res<mutaptr, ErrorCode> {
     cx_unused(data);
     switch (mode) {
-    case AllocMode_Alloc: {
-        if (size <= 0) {
-            return {null, Err_InvalidArg};
-        }
-        if (align < DEF_ALIGN) {
-            align = DEF_ALIGN;
-        }
-        // XXX:(manu)
-        // cx_assert(is_power_of_two(align) && "`align` must be a power of 2");
+        case AllocMode_Alloc: {
+            if (size <= 0) {
+                return {null, Err_InvalidArg};
+            }
+            if (align < DEF_ALIGN) {
+                align = DEF_ALIGN;
+            }
+            // XXX:(manu)
+            // cx_assert(is_power_of_two(align) && "`align` must be a power of 2");
 #if CX_MANUAL_HEAP_ALLOC
-        // Manual heap allocation layout: [padding: 0..align-1][base_ptr][alloced_mem]
-        isize space = PTR_SIZE + (align - 1) + size;
-        mutaptr base = heap_alloc(space, flags);
-        if (base == null) {
-            return {null, AllocErr_Exhausted};
-        }
+            // Manual heap allocation layout: [padding: 0..align-1][base_ptr][alloced_mem]
+            isize space = PTR_SIZE + (align - 1) + size;
+            mutaptr base = heap_alloc(space, flags);
+            if (base == null) {
+                return {null, AllocErr_Exhausted};
+            }
 
-        mutaptr ptr = align_up(ptr_add(base, PTR_SIZE), align);
-        (cast(void**, ptr))[-1] = base;
-        return {ptr, none};
+            mutaptr ptr = align_up(ptr_add(base, PTR_SIZE), align);
+            cast(void**, ptr)[-1] = base;
+            return {ptr, none};
 #elif CX_SYSTEM_WIN
-        // The CRT aligned allocator supports arbitrary power-of-two over-alignment and
-        // has a matching `_aligned_free`
-        mutaptr ptr = ::_aligned_malloc(usize(size), usize(align));
-        if (ptr == null) {
-            return {null, AllocErr_Exhausted};
-        }
-        if (flags & AllocFlag_Zero) {
-            auto err = mem_zero(ptr, size) or_else {
-                ::_aligned_free(ptr);
-                return {null, err};
+            // The CRT aligned allocator supports arbitrary power-of-two over-alignment and
+            // has a matching `_aligned_free`
+            mutaptr ptr = ::_aligned_malloc(usize(size), usize(align));
+            if (ptr == null) {
+                return {null, AllocErr_Exhausted};
             }
-        }
-        return {ptr, none};
+            if (flags & AllocFlag_Zero) {
+                auto err = mem_zero(ptr, size) or_else {
+                    ::_aligned_free(ptr);
+                    return {null, err};
+                }
+            }
+            return {ptr, none};
 #else
-        // `posix_memalign` is available on Linux, macOS, and the BSDs and, unlike C11
-        // `aligned_alloc`, does not require `size` to be a multiple of `align`.
-        mutaptr ptr = null;
-        int err = ::posix_memalign(&ptr, usize(align), usize(size))
-            or_return {null, AllocErr_Exhausted};
-        if (flags & AllocFlag_Zero) {
-            err = mem_zero(ptr, size) or_else {
-                ::free(ptr);
-                return {null, err};
+            // `posix_memalign` is available on Linux, macOS, and the BSDs and, unlike C11
+            // `aligned_alloc`, does not require `size` to be a multiple of `align`.
+            mutaptr ptr = null;
+            int err = ::posix_memalign(&ptr, usize(align), usize(size))
+                or_return {null, AllocErr_Exhausted};
+            if (flags & AllocFlag_Zero) {
+                err = mem_zero(ptr, size) or_else {
+                    ::free(ptr);
+                    return {null, err};
+                }
             }
-        }
-        return {ptr, none};
+            return {ptr, none};
 #endif
-    }
-    case AllocMode_Free:
+        }
+        case AllocMode_Free:
 #if CX_MANUAL_HEAP_ALLOC
-        if (old_ptr != null) {
-            heap_free(cast(void**, old_ptr)[-1]);
-        }
+            if (old_ptr != null) {
+                heap_free(cast(void**, old_ptr)[-1]);
+            }
 #elif CX_SYSTEM_WIN
-        if (old_ptr != null) {
-            ::_aligned_free(old_ptr);
-        }
+            if (old_ptr != null) {
+                ::_aligned_free(old_ptr);
+            }
 #else
-        if (old_ptr != null) {
-            ::free(old_ptr);
-        }
+            if (old_ptr != null) {
+                ::free(old_ptr);
+            }
 #endif
-        return {null, none};
-    case AllocMode_Resize: {
-        if (old_ptr == null) {
-            return heap_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
-        }
-        if (size <= 0 || old_size < 0) {
-            return {old_ptr, Err_InvalidArg};
-        }
-        if (size <= old_size) {
-            return {old_ptr, none};
-        }
+            return {null, none};
+        case AllocMode_Resize: {
+            if (old_ptr == null) {
+                return heap_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
+            }
+            if (size <= 0 || old_size < 0) {
+                return {old_ptr, Err_InvalidArg};
+            }
+            if (size <= old_size) {
+                return {old_ptr, none};
+            }
 #if CX_MANUAL_HEAP_ALLOC
-        auto [new_ptr, err] = heap_allocator_proc(
-            data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
-        ) or_return {old_ptr, err};
+            auto [new_ptr, err] = heap_allocator_proc(
+                data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
+            )
+                or_return {old_ptr, err};
 
-        if (old_size > 0) {
-            mem_copy(new_ptr, old_ptr, old_size);
-        }
-        if (flags & AllocFlag_Zero) {
-            err = mem_zero(ptr_add(new_ptr, old_size), size - old_size) or_else {
-                heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
-                return {old_ptr, err};
+            if (old_size > 0) {
+                mem_copy(new_ptr, old_ptr, old_size);
             }
-        }
+            if (flags & AllocFlag_Zero) {
+                err = mem_zero(ptr_add(new_ptr, old_size), size - old_size) or_else {
+                    heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
+                    return {old_ptr, err};
+                }
+            }
 
-        heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
-        return {new_ptr, none};
+            heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
+            return {new_ptr, none};
 #elif CX_SYSTEM_WIN
-        if (align < DEF_ALIGN) {
-            align = DEF_ALIGN;
-        }
-
-        mutaptr ptr = ::_aligned_realloc(old_ptr, usize(size), usize(align));
-        if (ptr == null) {
-            return {old_ptr, AllocErr_Exhausted};
-        }
-        if (flags & AllocFlag_Zero) {
-            auto err = mem_zero(ptr_add(ptr, old_size), size - old_size) or_else {
-                ::_aligned_free(ptr);
-                return {null, err};
+            if (align < DEF_ALIGN) {
+                align = DEF_ALIGN;
             }
-        }
-        return {ptr, none};
+
+            mutaptr ptr = ::_aligned_realloc(old_ptr, usize(size), usize(align));
+            if (ptr == null) {
+                return {old_ptr, AllocErr_Exhausted};
+            }
+            if (flags & AllocFlag_Zero) {
+                auto err = mem_zero(ptr_add(ptr, old_size), size - old_size) or_else {
+                    ::_aligned_free(ptr);
+                    return {null, err};
+                }
+            }
+            return {ptr, none};
 #else
-        auto [new_ptr, err] = heap_allocator_proc(
-            data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
-        ) or_return {old_ptr, err};
+            auto [new_ptr, err] = heap_allocator_proc(
+                data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
+            )
+                or_return {old_ptr, err};
 
-        if (old_size > 0) {
-            mem_copy(new_ptr, old_ptr, old_size);
-        }
-        if (flags & AllocFlag_Zero) {
-            err = mem_zero(ptr_add(new_ptr, old_size), size - old_size) or_else {
-                heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
-                return {old_ptr, err};
+            if (old_size > 0) {
+                mem_copy(new_ptr, old_ptr, old_size);
             }
-        }
+            if (flags & AllocFlag_Zero) {
+                err = mem_zero(ptr_add(new_ptr, old_size), size - old_size) or_else {
+                    heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
+                    return {old_ptr, err};
+                }
+            }
 
-        heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
-        return {new_ptr, none};
+            heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
+            return {new_ptr, none};
 #endif
-    }
-    case AllocMode_FreeAll:
-        return {null, AllocErr_InvalidMode};
+        }
+        case AllocMode_FreeAll:
+            return {null, AllocErr_InvalidMode};
     }
     cx_unreachable;
 }
@@ -419,7 +417,8 @@ struct Arena
 **/
 fn arena_init(Arena& arena, isize cap) noexce -> ErrorCode
 {
-    auto [ptr, err] = mem_alloc(heap_allocator(), cap, DEF_ALIGN, AllocFlag_None) or_return err;
+    auto [ptr, err] = mem_alloc(heap_allocator(), cap, DEF_ALIGN, AllocFlag_None)
+        or_return err;
     arena.data = byteptr(ptr);
     arena.cap = cap;
     arena.pos = 0;
@@ -488,80 +487,83 @@ fn arena_allocator_proc(
 ) noexce -> Res<mutaptr, ErrorCode> {
     Arena& arena = *cast(Arena*, data);
     switch (mode) {
-    case AllocMode_Alloc: {
-        if (size <= 0 || arena.data == null) {
-            return {null, Err_InvalidArg};
-        }
-        if (align < DEF_ALIGN) {
-            align = DEF_ALIGN;
-        }
-        // XXX:(manu)
-        // cx_assert(is_power_of_two(align) && "`align` must be a power of 2");
-
-        byteptr base = arena.data + arena.pos;
-        uptr aligned = align_up(uptr(base), align);
-        isize offset = isize(aligned - uptr(arena.data));
-        if (offset > arena.cap || size > arena.cap - offset) {
-            return {null, AllocErr_Exhausted};
-        }
-
-        mutaptr ptr = arena.data + offset;
-        if (flags & AllocFlag_Zero) {
-            auto err = mem_zero(ptr, size) or_return {null, err};
-        }
-        arena.pos = offset + size;
-        return {ptr, none};
-    }
-    case AllocMode_Free:
-        return {null, AllocErr_InvalidMode};
-    case AllocMode_Resize: {
-        if (old_ptr == null) {
-            return arena_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
-        }
-        if (size <= 0 || old_size < 0) {
-            return {old_ptr, Err_InvalidArg};
-        }
-
-        // Resize the most recent allocation in place.
-        if (byteptr(old_ptr) + old_size == arena.data + arena.pos) {
-            if (size > old_size) {
-                isize extra = size - old_size;
-                if (extra > arena.cap - arena.pos) {
-                    return {old_ptr, AllocErr_Exhausted};
-                }
-                if (flags & AllocFlag_Zero) {
-                    auto err = mem_zero(ptr_add(old_ptr, old_size), extra) or_return {old_ptr, err};
-                }
-                arena.pos += extra;
-            } else {
-                arena.pos -= old_size - size;
+        case AllocMode_Alloc: {
+            if (size <= 0 || arena.data == null) {
+                return {null, Err_InvalidArg};
             }
-            return {old_ptr, none};
-        }
-
-        if (size <= old_size) {
-            return {old_ptr, none};
-        }
-
-        isize prev_pos = arena.pos;
-        auto [ptr, err] = arena_allocator_proc(
-            data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
-        ) or_return {old_ptr, err};
-
-        if (old_size > 0) {
-            mem_copy(ptr, old_ptr, old_size);
-        }
-        if (flags & AllocFlag_Zero) {
-            err = mem_zero(ptr_add(ptr, old_size), size - old_size) or_else {
-                arena.pos = prev_pos;
-                return {old_ptr, err};
+            if (align < DEF_ALIGN) {
+                align = DEF_ALIGN;
             }
+            // XXX:(manu)
+            // cx_assert(is_power_of_two(align) && "`align` must be a power of 2");
+
+            byteptr base = arena.data + arena.pos;
+            uptr aligned = align_up(uptr(base), align);
+            isize offset = isize(aligned - uptr(arena.data));
+            if (offset > arena.cap || size > arena.cap - offset) {
+                return {null, AllocErr_Exhausted};
+            }
+
+            mutaptr ptr = arena.data + offset;
+            if (flags & AllocFlag_Zero) {
+                auto err = mem_zero(ptr, size)
+                    or_return {null, err};
+            }
+            arena.pos = offset + size;
+            return {ptr, none};
         }
-        return {ptr, none};
-    }
-    case AllocMode_FreeAll:
-        arena.pos = 0;
-        return {null, none};
+        case AllocMode_Free:
+            return {null, AllocErr_InvalidMode};
+        case AllocMode_Resize: {
+            if (old_ptr == null) {
+                return arena_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
+            }
+            if (size <= 0 || old_size < 0) {
+                return {old_ptr, Err_InvalidArg};
+            }
+
+            // Resize the most recent allocation in place.
+            if (byteptr(old_ptr) + old_size == arena.data + arena.pos) {
+                if (size > old_size) {
+                    isize extra = size - old_size;
+                    if (extra > arena.cap - arena.pos) {
+                        return {old_ptr, AllocErr_Exhausted};
+                    }
+                    if (flags & AllocFlag_Zero) {
+                        auto err = mem_zero(ptr_add(old_ptr, old_size), extra)
+                            or_return {old_ptr, err};
+                    }
+                    arena.pos += extra;
+                } else {
+                    arena.pos -= old_size - size;
+                }
+                return {old_ptr, none};
+            }
+
+            if (size <= old_size) {
+                return {old_ptr, none};
+            }
+
+            isize prev_pos = arena.pos;
+            auto [ptr, err] = arena_allocator_proc(
+                data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
+            )
+                or_return {old_ptr, err};
+
+            if (old_size > 0) {
+                mem_copy(ptr, old_ptr, old_size);
+            }
+            if (flags & AllocFlag_Zero) {
+                err = mem_zero(ptr_add(ptr, old_size), size - old_size) or_else {
+                    arena.pos = prev_pos;
+                    return {old_ptr, err};
+                }
+            }
+            return {ptr, none};
+        }
+        case AllocMode_FreeAll:
+            arena.pos = 0;
+            return {null, none};
     }
     cx_unreachable;
 }

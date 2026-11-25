@@ -16,24 +16,28 @@ struct FaultAllocator
     isize      resizes;
 };
 
-static fn fault_proc(
+intern fn fault_proc(
     mutaptr data, AllocMode mode, isize size, isize align,
     mutaptr old_ptr, isize old_size, AllocFlag flags
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& fault = *cast(FaultAllocator*, data);
     if (mode == AllocMode_Alloc) {
         fault.last_alloc_flags = flags;
-        if (fault.fail_alloc) return {null, AllocErr_Exhausted};
+        if (fault.fail_alloc) {
+            return {null, AllocErr_Exhausted};
+        }
     } else if (mode == AllocMode_Resize) {
         ++fault.resizes;
-        if (fault.fail_resize) return {old_ptr, AllocErr_Exhausted};
+        if (fault.fail_resize) {
+            return {old_ptr, AllocErr_Exhausted};
+        }
     } else if (mode == AllocMode_Free && fault.fail_free) {
         return {old_ptr, AllocErr_InvalidMode};
     }
     return heap_allocator_proc(null, mode, size, align, old_ptr, old_size, flags);
 }
 
-static fn empty_and_full(TestState& test) noexce -> void
+intern fn empty_and_full(TestState& test) noexce -> void
 {
     auto [arr, err] = make<i32>(0);
     CX_REQUIRE(test, !err);
@@ -62,7 +66,7 @@ static fn empty_and_full(TestState& test) noexce -> void
     CX_CHECK(test, !free(arr) && arr.buf == null && arr.len == 0 && arr.cap == 0);
 }
 
-static fn allocator_failures(TestState& test) noexce -> void
+intern fn allocator_failures(TestState& test) noexce -> void
 {
     FaultAllocator fault{};
     Allocator alc{fault_proc, &fault};
@@ -103,7 +107,7 @@ static fn allocator_failures(TestState& test) noexce -> void
     CX_CHECK(test, arr[0] == 17);
 }
 
-static fn multi_shrink_rollback(TestState& test) noexce -> void
+intern fn multi_shrink_rollback(TestState& test) noexce -> void
 {
     FaultAllocator fault{};
     auto [arr, err] = make_multi_array<u8, i64, i32>(33, {fault_proc, &fault});
@@ -130,7 +134,7 @@ static fn multi_shrink_rollback(TestState& test) noexce -> void
     CX_CHECK(test, get_elm<2>(arr, 4) == 68);
 }
 
-static fn resize_and_alignment(TestState& test) noexce -> void
+intern fn resize_and_alignment(TestState& test) noexce -> void
 {
     struct alignas(128) Value
     {
@@ -158,7 +162,7 @@ static fn resize_and_alignment(TestState& test) noexce -> void
     CX_CHECK(test, uptr(arr.buf) % align_of(Value) == 0);
 }
 
-static fn array_slice_pipeline(TestState& test) noexce -> void
+intern fn array_slice_pipeline(TestState& test) noexce -> void
 {
     auto input = static_array(i32(1), i32(2), i32(3), i32(4));
     InlineArray<i32, 4> fixed{};
@@ -193,7 +197,7 @@ static fn array_slice_pipeline(TestState& test) noexce -> void
     CX_CHECK(test, arr.len == 4);
 }
 
-static fn self_insert_model(TestState& test) noexce -> void
+intern fn self_insert_model(TestState& test) noexce -> void
 {
     // Snapshot the source in the reference model before any insertion.
     constexpr isize capacity = DYNAMIC_ARRAY_MIN_CAP;
@@ -218,8 +222,9 @@ static fn self_insert_model(TestState& test) noexce -> void
                     for (isize i = 0; i < arr.len; ++i) {
                         if (!CX_CHECK(test, arr[i] == expected[i])) {
                             fprintf(stderr, "  len=%lld index=%lld first=%lld count=%lld at=%lld\n",
-                                    (long long)len, (long long)index, (long long)first,
-                                    (long long)count, (long long)i);
+                                    cast(long long, len), cast(long long, index),
+                                    cast(long long, first), cast(long long, count),
+                                    cast(long long, i));
                             break;
                         }
                     }
@@ -229,7 +234,7 @@ static fn self_insert_model(TestState& test) noexce -> void
     }
 }
 
-static fn slice_copy_model(TestState& test) noexce -> void
+intern fn slice_copy_model(TestState& test) noexce -> void
 {
     constexpr isize len = 6;
     for (isize src = 0; src <= len; ++src) {
@@ -246,8 +251,9 @@ static fn slice_copy_model(TestState& test) noexce -> void
                         isize expected = 10 + (i >= dst && i < dst + n ? src + i - dst : i);
                         if (!CX_CHECK(test, buf[i] == expected)) {
                             fprintf(stderr, "  src=%lld dst=%lld src_len=%lld dst_len=%lld at=%lld\n",
-                                    (long long)src, (long long)dst, (long long)src_len,
-                                    (long long)dst_len, (long long)i);
+                                    cast(long long, src), cast(long long, dst),
+                                    cast(long long, src_len), cast(long long, dst_len),
+                                    cast(long long, i));
                             break;
                         }
                     }

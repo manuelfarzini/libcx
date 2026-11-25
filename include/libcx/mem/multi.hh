@@ -41,14 +41,15 @@ template<typename... Ts>
 inln cons fn multi_size_of(isize num) noexce -> isize
 {
     cx_assert(num >= 0);
+    cons isize sizes[] = {size_of(Ts)..., 0};
+    cons isize aligns[] = {align_of(Ts)..., 0};
     isize off = 0;
-    auto size_one = [&]<typename T>() {
-        cx_assert(off <= ISIZE_MAX - (align_of(T) - 1));
-        off = align_up(off, align_of(T));
-        cx_assert(num <= (ISIZE_MAX - off) / size_of(T));
-        off += num * size_of(T);
-    };
-    (size_one.template operator()<Ts>(), ...);
+    for (usize i = 0; i < sizeof...(Ts); ++i) {
+        cx_assert(off <= ISIZE_MAX - (aligns[i] - 1));
+        off = align_up(off, aligns[i]);
+        cx_assert(num <= (ISIZE_MAX - off) / sizes[i]);
+        off += num * sizes[i];
+    }
     return off;
 }
 
@@ -69,6 +70,14 @@ inln cons fn multi_align_up_next(isize off, isize num) noexce -> isize
     return align_up(off + num * size_of(T), align_of(U));
 }
 
+template<typename T>
+inln priv cons fn _multi_bind_row(mutaptr& ptr, isize cap) noexce -> T*
+{
+    T* row = cast(T*, align_up<T>(ptr));
+    ptr = row + cap;
+    return row;
+}
+
 /**
     Binds typed row pointers to a shared allocation.
     @par
@@ -84,13 +93,7 @@ inln cons fn multi_align_up_next(isize off, isize num) noexce -> isize
 template<typename... Ts>
 inln cons fn multi_bind(mutaptr ptr, isize cap) noexce -> Tuple<Ts*...>
 {
-    auto bind_one = [&]<typename T>() -> T* {
-        ptr = align_up<T>(ptr);
-        T* row = cast(T*, ptr);
-        ptr = row + cap;
-        return row;
-    };
-    return {bind_one.template operator()<Ts>()...};
+    return {_multi_bind_row<Ts>(ptr, cap)...};
 }
 
 /**
@@ -116,18 +119,19 @@ inln fn multi_mem_copy(
     isize    num
 ) noexce -> void {
     cx_assert(num >= 0 && num <= dst_cap && num <= src_cap);
+    cons isize sizes[] = {size_of(Ts)..., 0};
+    cons isize aligns[] = {align_of(Ts)..., 0};
     isize dst_off = 0;
     isize src_off = 0;
-    auto copy_one = [&]<typename T>() {
-        dst_off = align_up(dst_off, align_of(T));
-        src_off = align_up(src_off, align_of(T));
+    for (usize i = 0; i < sizeof...(Ts); ++i) {
+        dst_off = align_up(dst_off, aligns[i]);
+        src_off = align_up(src_off, aligns[i]);
         if (num > 0) {
-            mem_copy(ptr_add(dst, dst_off), cast(u8 const*, src) + src_off, num * size_of(T));
+            mem_copy(ptr_add(dst, dst_off), cast(u8 const*, src) + src_off, num * sizes[i]);
         }
-        dst_off += dst_cap * size_of(T);
-        src_off += src_cap * size_of(T);
-    };
-    (copy_one.template operator()<Ts>(), ...);
+        dst_off += dst_cap * sizes[i];
+        src_off += src_cap * sizes[i];
+    }
 }
 
 /**
@@ -162,7 +166,7 @@ inln fn multi_mem_copy(mutaptr dst, readptr src, isize num) noexce -> void
     - `num` does not exceed either capacity.
 **/
 template<PassiveType... Ts>
-inln priv fn multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num) noexce -> void
+inln priv fn _multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num) noexce -> void
 {
     isize sizes[] = {size_of(Ts)...};
     isize aligns[] = {align_of(Ts)...};
@@ -181,6 +185,21 @@ inln priv fn multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num
         if (num > 0) {
             mem_move(ptr_add(ptr, new_offsets[i]), ptr_add(ptr, old_offsets[i]), num * sizes[i]);
         }
+    }
+}
+
+template<PassiveType T, bool zero>
+inln priv fn _multi_init_row(
+    mutaptr ptr, isize& off, isize cap, isize beg, isize num
+) noexce -> ErrorCode {
+    off = align_up(off, align_of(T));
+    byteptr row = byteptr(ptr) + off + beg * size_of(T);
+    off += cap * size_of(T);
+    if constexpr (zero) {
+        return init_zero<T>(row, num);
+    } else {
+        init_uninit<T>(row, num);
+        return none;
     }
 }
 
@@ -206,14 +225,7 @@ inln fn multi_init_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> 
     cx_assert(ptr != null && beg >= 0 && num > 0 && beg <= cap && num <= cap - beg);
     isize off = 0;
     ErrorCode err = none;
-    auto init_one = [&]<typename T>() {
-        off = align_up(off, align_of(T));
-        if (!err) {
-            err = init_zero<T>(byteptr(ptr) + off + beg * size_of(T), num);
-        }
-        off += cap * size_of(T);
-    };
-    (init_one.template operator()<Ts>(), ...);
+    cx_unused((!(err = _multi_init_row<Ts, true>(ptr, off, cap, beg, num)) && ...));
     return err;
 }
 
@@ -222,12 +234,7 @@ inln fn multi_init_uninit(mutaptr ptr, isize cap, isize beg, isize num) noexce -
 {
     cx_assert(ptr != null && beg >= 0 && num > 0 && beg <= cap && num <= cap - beg);
     isize off = 0;
-    auto init_one = [&]<typename T>() {
-        off = align_up(off, align_of(T));
-        init_uninit<T>(byteptr(ptr) + off + beg * size_of(T), num);
-        off += cap * size_of(T);
-    };
-    (init_one.template operator()<Ts>(), ...);
+    (_multi_init_row<Ts, false>(ptr, off, cap, beg, num), ...);
 }
 
 /**
@@ -247,14 +254,15 @@ template<PassiveType... Ts>
 inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> void
 {
     cx_assert(ptr != null && beg >= 0 && num > 0 && beg <= cap && num <= cap - beg);
+    cons isize sizes[] = {size_of(Ts)..., 0};
+    cons isize aligns[] = {align_of(Ts)..., 0};
     isize off = 0;
-    auto zero_one = [&]<typename T>() {
-        off = align_up(off, align_of(T));
-        auto err = mem_zero(byteptr(ptr) + off + beg * size_of(T), num * size_of(T));
+    for (usize i = 0; i < sizeof...(Ts); ++i) {
+        off = align_up(off, aligns[i]);
+        auto err = mem_zero(byteptr(ptr) + off + beg * sizes[i], num * sizes[i]);
         cx_assert_hard(!err, "Validation failed");
-        off += cap * size_of(T);
-    };
-    (zero_one.template operator()<Ts>(), ...);
+        off += cap * sizes[i];
+    }
 }
 
 /**
@@ -270,18 +278,10 @@ inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> v
     - Violating a requirement triggers a soft assertion.
 **/
 template<typename... Ts>
-inln priv fn multi_assert_capacity(isize cap) noexce -> void
+inln priv fn _multi_assert_capacity(isize cap) noexce -> void
 {
     cx_assert(cap > 0);
-    isize off = 0;
-    auto check_one = [&]<typename T>() {
-        isize padding = align_of(T) - 1;
-        cx_assert(off <= ISIZE_MAX - padding);
-        off = align_up(off, align_of(T));
-        cx_assert(cap <= (ISIZE_MAX - off) / size_of(T));
-        off += cap * size_of(T);
-    };
-    (check_one.template operator()<Ts>(), ...);
+    cx_unused(multi_size_of<Ts...>(cap));
 }
 
 /**
@@ -305,7 +305,7 @@ inln fn multi_mem_alloc(
     isize      cap,
     AllocFlag  flags  = AllocFlag_Default
 ) noexce -> Res<mutaptr, ErrorCode> {
-    multi_assert_capacity<Ts...>(cap);
+    _multi_assert_capacity<Ts...>(cap);
     return mem_alloc(a, multi_size_of<Ts...>(cap), multi_align_of<Ts...>(), flags);
 }
 
@@ -342,28 +342,28 @@ inln fn multi_mem_resize(
     if (new_cap <= 0 || len < 0 || len > old_cap || len > new_cap) {
         return {ptr, Err_InvalidArg};
     }
-    multi_assert_capacity<Ts...>(new_cap);
+    _multi_assert_capacity<Ts...>(new_cap);
     if (ptr != null) {
-        multi_assert_capacity<Ts...>(old_cap);
+        _multi_assert_capacity<Ts...>(old_cap);
     }
     if (ptr == null) {
         return multi_mem_alloc<Ts...>(a, new_cap, flags);
     }
     b32 compact = new_cap < old_cap;
     if (compact) {
-        multi_relayout<Ts...>(ptr, old_cap, new_cap, len);
+        _multi_relayout<Ts...>(ptr, old_cap, new_cap, len);
     }
     auto [buf, err] = mem_resize(
         a, ptr, multi_size_of<Ts...>(old_cap), multi_size_of<Ts...>(new_cap),
         multi_align_of<Ts...>(), AllocFlag_None
     ) or_else {
         if (compact) {
-            multi_relayout<Ts...>(ptr, new_cap, old_cap, len);
+            _multi_relayout<Ts...>(ptr, new_cap, old_cap, len);
         }
         return {ptr, err};
     }
     if (!compact && new_cap != old_cap) {
-        multi_relayout<Ts...>(buf, old_cap, new_cap, len);
+        _multi_relayout<Ts...>(buf, old_cap, new_cap, len);
     }
     if ((flags & AllocFlag_Zero) && new_cap > len) {
         multi_mem_zero<Ts...>(buf, new_cap, len, new_cap - len);

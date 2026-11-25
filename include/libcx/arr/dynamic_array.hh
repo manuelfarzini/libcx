@@ -127,9 +127,9 @@ cons fn operator<=>(SomeDynamicArray auto const& a, SomeDynamicArray auto const&
 }
 
 // TODO:(manu) To be implemented.
-// inln priv cons fn to_string(SomeDynamicArray auto const& arr) noexce -> String;
+// inln priv cons fn _to_string(SomeDynamicArray auto const& arr) noexce -> String;
 
-inln priv cons fn rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
+inln priv cons fn _rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
 {
     using Elem = ElemIn<declt(arr)>;
 
@@ -186,7 +186,7 @@ cons fn make(
         or_return {DynamicArray<E, S>{null, 0, 0, alc}, err};
 
     auto arr = DynamicArray<E, S>{cast(E*, buf), S(0), S(cap), alc};
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr));
     return {arr, none};
 }
 
@@ -220,7 +220,7 @@ cons fn dynamic_array(
     mem_copy(arr.buf, vals, n);
     arr.len = n;
 
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr));
     return {arr, none};
 }
 
@@ -279,7 +279,7 @@ cons fn reserve(Arr& arr, SizeIn<Arr> new_cap) noexce -> ErrorCode
 
     arr.buf = cast(Elem*, buf);
     arr.cap = new_cap;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr));
     return none;
 }
 
@@ -308,18 +308,20 @@ cons fn resize(Arr& arr, SizeIn<Arr> new_len, AllocFlag flags = AllocFlag_Zero) 
         return Err_InvalidArg;
     }
     if (new_len > arr.cap) {
-        auto err = reserve(arr, new_len) or_return err;
+        auto err = reserve(arr, new_len)
+            or_return err;
     }
     if (new_len > arr.len) {
         if (flags & AllocFlag_Zero) {
-            auto err = init_zero<Elem>(arr.buf + arr.len, new_len - arr.len) or_return err;
+            auto err = init_zero<Elem>(arr.buf + arr.len, new_len - arr.len)
+                or_return err;
         } else {
             init_uninit<Elem>(arr.buf + arr.len, new_len - arr.len);
         }
     }
 
     arr.len = new_len;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr));
     return none;
 }
 
@@ -348,11 +350,12 @@ cons fn shrink(Arr& arr) noexce -> ErrorCode
     // Allocators may keep the old block when asked to shrink. The returned
     // storage is still valid for `new_cap`, and ownership remains with `arr`.
     auto [buf, err] = mem_resize(arr.alc, arr.buf, arr.cap * size_of(Elem), new_cap * size_of(Elem),
-                                 align_of(Elem), AllocFlag_None) or_return err;
+                                 align_of(Elem), AllocFlag_None)
+        or_return err;
 
     arr.buf = cast(Elem*, buf);
     arr.cap = new_cap;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr));
     return none;
 }
 
@@ -378,12 +381,13 @@ cons fn free(Arr& arr) noexce -> ErrorCode
     // NOTE:(manu)
     // Allocators without individual frees report an error here; keep the
     // storage owned by `arr` in that case.
-    auto [_, err] = mem_free(arr.alc, arr.buf) or_return err;
+    auto [_, err] = mem_free(arr.alc, arr.buf)
+        or_return err;
 
     arr.buf = null;
     arr.len = 0;
     arr.cap = 0;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr));
     return none;
 }
 
@@ -405,7 +409,8 @@ cons fn push_tail(SomeDynamicArray auto& arr, auto&& elm) noexce -> ErrorCode
     cx_assert(size_in(arr)(arr.len + 1) > arr.len);
     Elem value = forward<declt(elm)>(elm);
     if (arr.len == arr.cap) unlike {
-        auto err = reserve(arr, arr.len + 1) or_return err;
+        auto err = reserve(arr, arr.len + 1)
+            or_return err;
     }
     mem_copy(arr.buf + arr.len, &value, 1);
     arr.len++;
@@ -671,7 +676,8 @@ cons fn insert(Arr& arr, Key const& key, Cmp cmp = lne) noexce -> isize
     ElemIn<Arr> value = key;
     isize i = -find_last(arr, key, cmp) - 1;
     if (arr.len >= arr.cap) {
-        auto err = reserve(arr, arr.len + 1) or_return -1;
+        auto err = reserve(arr, arr.len + 1)
+            or_return -1;
     }
     rshift<Arr, isize>(arr, i, isize(arr.len), 1);
     mem_copy(arr.buf + i, &value, 1);
@@ -704,7 +710,8 @@ cons fn insert(Arr& arr, Key key, Cmp cmp = lne) noexce -> isize
     cx_assert(uptr(arr.len) < uptr(ISIZE_MAX / size_of(ElemIn<Arr>)));
     cx_assert(SizeIn<Arr>(arr.len + 1) > arr.len);
     if (arr.len >= arr.cap) {
-        auto err = reserve(arr, arr.len + 1) or_return -1;
+        auto err = reserve(arr, arr.len + 1)
+            or_return -1;
     }
     isize i = -find_last(arr, key, cmp) - 1;
     rshift<Arr, isize>(arr, i, isize(arr.len), 1);
@@ -803,11 +810,12 @@ fn insert_at(Arr& arr, isize index, ElemIn<Arr> const* src, isize count) noexce 
             return Err_InvalidArg;
         }
     }
-    auto err = reserve(arr, Size(new_len)) or_return err;
+    auto err = reserve(arr, Size(new_len))
+        or_return err;
     if (source_offset >= 0) {
         src = arr.buf + source_offset;
     }
-    insert_elements(arr.buf, isize(arr.len), index, src, count, source_offset);
+    _insert_elements(arr.buf, isize(arr.len), index, src, count, source_offset);
     arr.len = Size(new_len);
     return none;
 }

@@ -193,7 +193,7 @@ inln fn fill(Slice<E> dst, E value) noexce -> void with (same_as<E, rm_cv<E>>)
 // After shifting the tail, internal sources are split around the insertion point.
 // The inserted region cannot overwrite either surviving source segment.
 template<PassiveType E>
-priv fn insert_elements(
+priv fn _insert_elements(
     E*        buf,
     isize     len,
     isize     index,

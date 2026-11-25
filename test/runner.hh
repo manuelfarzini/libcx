@@ -1,8 +1,6 @@
 #ifndef CX_TEST_RUNNER_HH
 #define CX_TEST_RUNNER_HH
 
-#include <stdio.h>
-
 #include "libcx/conf/macro.hh"
 
 namespace cx {
@@ -20,7 +18,8 @@ inln fn test_check(
 ) noexce -> b32 {
     if (!passed) {
         ++state.failures;
-        fprintf(stderr, "%s:%ld: [%s] %s\n", file, line, state.name, expression);
+        fprintf(stderr, "%s:%lld: [%s] %s\n", file, cast(long long, line),
+                state.name, expression);
     }
     return passed;
 }
@@ -38,19 +37,22 @@ inln fn test_run(TestState& state, char const* name, void (*body)(TestState&) no
 
 inln fn test_result(TestState const& state) noexce -> b32
 {
-    fprintf(stderr, "%ld cases, %ld failed (%ld failed checks)\n",
-            state.cases, state.failed_cases, state.failures);
+    fprintf(stderr, "%lld cases, %lld failed (%lld failed checks)\n",
+            cast(long long, state.cases), cast(long long, state.failed_cases),
+            cast(long long, state.failures));
     return state.failures != 0;
 }
 
 } // namespace cx
 
 #define CX_CHECK(state, ...) \
-    cx::test_check(state, static_cast<b32>(!!(__VA_ARGS__)), #__VA_ARGS__, __FILE__, __LINE__)
+    cx::test_check(state, b32(!!(__VA_ARGS__)), #__VA_ARGS__, __FILE__, __LINE__)
 
-#define CX_REQUIRE(state, ...)                       \
-    do {                                             \
-        if (!CX_CHECK(state, __VA_ARGS__)) return;   \
+#define CX_REQUIRE(state, ...)              \
+    do {                                    \
+        if (!CX_CHECK(state, __VA_ARGS__)) { \
+            return;                         \
+        }                                   \
     } while (0)
 
 #endif  // CX_TEST_RUNNER_HH

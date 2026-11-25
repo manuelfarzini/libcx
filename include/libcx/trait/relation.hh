@@ -20,7 +20,9 @@ template<typename T, typename U> proposition same_or_cv = same_as<T, rm_cv<U>>;
 template<typename T, typename U> proposition same_or_ref = same_as<T, rm_ref<U>>;
 template<typename T, typename U> proposition same_or_cvref = same_as<T, rm_cvref<U>>;
 
-template<typename T, typename U> proposition is_convertible = requires { static_cast<U>(declv<T>()); };
+// Probe static conversion specifically. A C-style conversion also permits reinterpretation.
+template<typename T, typename U> proposition is_convertible =
+    requires { static_cast<U>(declv<T>()); };
 
 // Conversion
 

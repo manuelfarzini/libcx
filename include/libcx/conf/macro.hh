@@ -133,9 +133,13 @@
 #    define or_goto ; if (err) goto
 #endif
 
-// Internal linkage procedures and variables
+// Private implementation linkage
 #ifndef priv
 #    define priv static
+#endif
+// Internal linkage without a private name
+#ifndef intern
+#    define intern static
 #endif
 // Global variables or static members
 #ifndef glob
@@ -179,7 +183,7 @@
 #    define cast(Type, v) ((Type)(v))
 #endif
 #ifndef nil
-#    define nil (void*)nullptr
+#    define nil cast(void*, nullptr)
 #endif
 
 #ifndef declt
@@ -187,7 +191,7 @@
 #endif
 
 #ifndef cx_unused
-#    define cx_unused(x) (void)x
+#    define cx_unused(x) cast(void, x)
 #endif
 
 // Function like macros.

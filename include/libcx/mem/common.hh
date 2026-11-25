@@ -217,23 +217,17 @@ cons fn mem_zero_condition(mutaptr data, isize size) -> ErrorCode
     // probably I can improve this even more under certain assumptions,
     // like using a u64 splat directly
     // TODO:(manu) what about using ::memset call conditionally?
-    if (data == null)
-        unlike
-        {
-            return Err_NullPtr;
-        }
-    if (size <= 0)
-        unlike
-        {
-            return Err_InvalidArg;
-        }
+    if (data == null) unlike {
+        return Err_NullPtr;
+    }
+    if (size <= 0) unlike {
+        return Err_InvalidArg;
+    }
 
-#define zero_if_not(x) \
-    if (x != 0)        \
-        unlike         \
-        {              \
-            x = 0;     \
-        }
+#define zero_if_not(x)    \
+    if (x != 0) unlike {  \
+        x = 0;            \
+    }
 #define ret_if_less(a, b) \
     if (a < b) {          \
         return none;      \
@@ -339,7 +333,8 @@ inln cons fn init_zero(mutaptr ptr, isize num) noexce -> ErrorCode
     cx_assert(ptr != null && num > 0);
 
     isize size = num * size_of(T);
-    auto err = mem_zero(ptr, size) or_return err;
+    auto err = mem_zero(ptr, size)
+        or_return err;
     mem_move(ptr, ptr, size);
     return none;
 }

@@ -31,20 +31,18 @@ inline namespace arr {
     @inf
     - The element storage is part of the array object and is not separately allocated.
 **/
-template<typename Tp, usize Cap, typename Sz = usize>
+template<PassiveType Tp, isize Cap, typename Sz = isize> with (Cap > 0)
 struct InlineArray
 {
-    static_assert(Cap > 0, "Array capacity must be greater than zero");
-    static_assert(is_passive_type<Tp>, "Element type `T` must be passive");
     CX_DEFINE_MEMBER_TYPES(Tp, Sz);
     using Self = InlineArray<Elem, Cap, Size>;
 
-    inline static cons Size  cap{Cap};
-    Elem                     buf[Cap];
-    Size                     len{};
+    onedef glob cons Size  cap{Cap};
+    Elem                   buf[Cap];
+    Size                   len{};
 
-    inln cons fn operator[](usize const i) noexce -> Elem& { return buf[i]; }
-    inln cons fn operator[](usize const i) const noexce -> Elem const& { return buf[i]; }
+    inln cons fn operator[](isize const i) noexce -> Elem& { return buf[i]; }
+    inln cons fn operator[](isize const i) const noexce -> Elem const& { return buf[i]; }
 
     inln cons fn begin() noexce -> Iter { return buf; }
     inln cons fn end() noexce -> Iter { return buf + len; }
@@ -53,7 +51,7 @@ struct InlineArray
 };
 
 CX_CONCEPT_GEN_TEMPL(InlineArray, is_inline_array, SomeInlineArray,
-                     VA_(typename Tp, usize Cap, typename Sz), VA_(Tp, Cap, Sz));
+                     VA_(typename Tp, isize Cap, typename Sz), VA_(Tp, Cap, Sz));
 
 /**
     Compares two inline arrays for element-wise equality.
@@ -73,7 +71,7 @@ cons fn operator==(SomeInlineArray auto const& a, SomeInlineArray auto const& b)
         return false;
     }
 
-    for (usize i = 0; i < a.len; i++) {
+    for (isize i = 0; i < a.len; i++) {
         if (a[i] != b[i]) {
             return false;
         }
@@ -105,7 +103,7 @@ cons fn operator<=>(SomeInlineArray auto const& a, SomeInlineArray auto const& b
     if (a.len > b.len) {
         return 1;
     }
-    for (usize i = 0; i < a.len; i++) {
+    for (isize i = 0; i < a.len; i++) {
         if (a[i] < b[i]) {
             return -1;
         }
@@ -355,12 +353,12 @@ cons fn find(Arr& arr, Key&& key, Cmp cmp) noexce -> isize
           is_total_ordered<ElemIn<Arr>> &&
           is_total_ordered_w<ElemIn<Arr>, PlainT<Key>>)
 {
-    usize i = 0;
+    isize i = 0;
     while (i < arr.len && cmp(arr[i], key)) {
         i++;
     }
     if (i < arr.len && !cmp(arr[i], key) && eq(arr[i], key)) {
-        return (isize)i;
+        return isize(i);
     }
     return -i - 1;
 }
@@ -487,7 +485,8 @@ fn resize(Arr& arr, SizeIn<Arr> new_len, AllocFlag flags = AllocFlag_Zero) noexc
     }
     if (new_len > arr.len) {
         if (flags & AllocFlag_Zero) {
-            auto err = init_zero<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len) or_return err;
+            auto err = init_zero<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len)
+                or_return err;
         } else {
             init_uninit<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len);
         }
@@ -538,7 +537,7 @@ fn insert_at(Arr& arr, isize index, ElemIn<Arr> const* src, isize count) noexce 
             return Err_InvalidArg;
         }
     }
-    insert_elements(arr.buf, isize(arr.len), index, src, count, source_offset);
+    _insert_elements(arr.buf, isize(arr.len), index, src, count, source_offset);
     arr.len += count;
     return none;
 }
@@ -629,7 +628,7 @@ CX_TEST_DEFINE(inline_array_compare)
     static_assert(same_as<declt(a == a), b32>);
     static_assert(same_as<declt(a != a), b32>);
     cx_assert_hard(a == a && !(a != a), "Invalid equality comparison");
-    cx_assert_hard(!push_back(a, usize(1), i32(42)), "Validation failed");
+    cx_assert_hard(!push_back(a, isize(1), i32(42)), "Validation failed");
     InlineArray<i32, 6> b{};
     b32 x = a > b;
     cx_assert_hard(x, "Validation failed");

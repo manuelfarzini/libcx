@@ -3,8 +3,6 @@
 #ifndef CX_MEM_ORDER_HH
 #define CX_MEM_ORDER_HH
 
-#include <atomic>
-
 #include "libcx/conf/macro.hh"
 
 namespace cx {

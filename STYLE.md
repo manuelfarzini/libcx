@@ -10,6 +10,7 @@
 - Operator overloading must be minimal and justified.
 - Prefer external free-function operators over member or `friend` operators.
 - Incorporate useful aspects of functional programming where appropriate, without adopting the paradigm wholesale.
+- Use named procedures instead of handwritten lambdas in ordinary code. Macros and special utilities such as `defer` may use necessary lambdas internally.
 - No exceptions or RTTI.
 - No implicit allocation, deallocation, or resource ownership.
 - Avoid RAII, user-defined constructors/destructors, and custom copy/move behavior for ordinary passive structures.
@@ -72,7 +73,7 @@
 - Code-generation and uppercase macros: `CX_UPPER_CASE`.
 - Internal implementation macros: `CX__UPPER_CASE` or `cx__snake_case`.
 - Semantic keyword aliases are exceptions to ordinary macro naming conventions.
-- Private functions may use ordinary names when marked `priv`; a leading underscore is not required.
+- Use `priv` and a leading underscore for private implementation procedures. Use `intern` without an underscore for other internal-linkage procedures, such as test cases. Public procedures use neither.
 - Prefer names that describe semantics rather than implementation mechanisms.
 - Avoid unnecessary suffixes such as `_native`, `_raw`, or `_impl` when they do not add a useful distinction.
 - Use `buf` consistently for array-like buffer members where appropriate.
@@ -107,8 +108,8 @@
 - Control-statement braces remain on the control-statement line when the condition fits.
 - If a control condition wraps across multiple lines, place the opening brace on its own line.
 - Keep `else`, `catch`, and `while` attached to the preceding closing brace according to the agreed style.
-- Case labels do not require a separate brace style.
-- Lambda bodies use compact bracing.
+- Always brace handwritten `if` and `else` bodies, even for a single statement. Prefer `or_return`, `or_else`, and the other `or_*` macros for error propagation where applicable.
+- Indent `case` and `default` one level inside `switch`; indent unbraced case bodies one more level.
 - Trait and proposition definitions may use specialized inline or braced-expression formatting.
 - Empty functions follow the same signature-based brace rules as nonempty functions.
 - Empty records may remain compact.
@@ -120,6 +121,7 @@
 ## 7. Function signatures
 
 - Use the conventional libcx signature structure with semantic keywords and trailing return types.
+- Put attributes before linkage and other declaration keywords, for example `noinln intern fn helper()` and `inln priv fn _helper()`.
 - Count the entire signature, including indentation, attributes, qualifiers, return type, and constraints; the 100-column limit is inclusive. Consider the template declaration independently.
 - If the complete signature fits on one line, keep it there and put `{` on the following line.
 - If only `with` causes overflow, keep the remaining signature on one line, move `with` to a separate line indented four spaces, and put `{` on the following line.
@@ -257,12 +259,13 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 
 ## 10. Semantic macros and language utilities
 
-- Preserve existing aliases such as `fn`, `cons`, `inln`, `noexce`, `onedef`, and `priv`.
+- Preserve existing aliases such as `fn`, `cons`, `inln`, `noexce`, `onedef`, `priv`, and `intern`.
 - Prefer `fn` for ordinary function declarations.
 - Use `func` for function types where appropriate.
 - Use `onedef` for variable definitions.
 - Avoid replacing semantic macros with ordinary C++ syntax without a concrete reason.
 - Use libcx's existing casting, forwarding, ownership, and type-utility facilities.
+- Prefer `int(x)` and similar function-style casts when valid. Otherwise use `cast(T, x)`. Do not spell raw `(T)x` or use named C++ casts. An unevaluated language trait may name the exact cast it tests.
 - Prefer existing libcx utilities over unnecessary standard-library substitutions.
 - Keep compiler-specific facilities encapsulated or clearly identified where appropriate.
 - Treat `cx_assume` as an optimization facility, not as error handling or input validation.
@@ -362,7 +365,7 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Preserve existing values during reallocation.
 - Respect allocator limitations rather than concealing unsupported operations.
 - Define representation invariants through helpers such as `rep_ok`.
-- Do not require private invariant helpers to have leading underscores.
+- Name private invariant helpers with a leading underscore and mark them `priv`.
 - Preserve minimum-capacity policies where established, such as 16 elements for `DynamicArray`.
 - Keep operator overloading minimal.
 - Keep iterator-related member functions minimal until the iterator API is reviewed.
@@ -533,7 +536,7 @@ only for the real include-guard closure and retain the established namespace com
 - Use `.hh` headers.
 - Use include guards.
 - Include direct dependencies explicitly.
-- Avoid relying on transitive includes.
+- Centralize system, C/C++ library, and compiler includes in `libcx/conf/hal.hh`. Include libcx dependencies directly.
 - Keep module dependencies appropriately layered.
 - Prefer cohesive headers over excessive splitting.
 - Avoid artificial section dividers.

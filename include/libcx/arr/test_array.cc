@@ -1,5 +1,3 @@
-#include <stdio.h>
-
 #include "libcx/arr/dynamic_array.hh"
 #include "libcx/arr/inline_array.hh"
 #include "libcx/arr/multi_array.hh"
@@ -10,7 +8,7 @@ namespace cx {
 
 #if defined(CX_TEST_DYNAMIC_ARRAY) || defined(CX_TEST_INLINE_ARRAY)
 template<typename Arr>
-priv fn check_self_insert(Arr& arr) -> void
+intern fn check_self_insert(Arr& arr) -> void
 {
     for (isize len = 0; len <= 16; len++) {
         for (isize index = 0; index <= len; index++) {
@@ -37,7 +35,7 @@ priv fn check_self_insert(Arr& arr) -> void
 }
 
 template<typename Arr>
-priv fn check_array_boundaries(Arr& arr) -> void
+intern fn check_array_boundaries(Arr& arr) -> void
 {
     clear(arr);
     i32 source[]{4, 5, 6};
@@ -100,7 +98,7 @@ fn operator<=>(ArrayTestKey const& a, ArrayTestKey const& b) noexce -> i8
     return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
 }
 
-priv fn array_test_allocator_proc(
+intern fn array_test_allocator_proc(
     mutaptr    data,
     AllocMode  mode,
     isize      size,
@@ -127,7 +125,7 @@ CX_TEST_DEFINE(dynamic_array_operations)
     auto [arr, err] = make<i32>(0);
     cx_assert_hard(!err && arr.cap == 16 && arr.len == 0, "Invalid allocation");
     static_assert(same_as<declt(arr[0]), i32&>);
-    static_assert(same_as<declt(static_cast<declt(arr) const&>(arr)[0]), i32 const&>);
+    static_assert(same_as<declt(cast(declt(arr) const&, arr)[0]), i32 const&>);
     check_self_insert(arr);
     check_array_boundaries(arr);
     cx_assert_hard(!free(arr), "Free failed");

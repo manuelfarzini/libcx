@@ -272,6 +272,7 @@
 
 #    endif
 #    include <intrin.h>
+#    include <malloc.h>
 
 #else
 
@@ -279,6 +280,7 @@
 #    include <errno.h>
 #    include <fcntl.h>
 #    include <pthread.h>
+#    include <signal.h>
 #    ifndef _ISOC11_SOURCE
 #        define _ISOC11_SOURCE 1
 #    endif
@@ -322,20 +324,17 @@
 
 #if CX_SYSTEM_OPENBSD
 #    include <pthread_np.h>
-#    include <stdio.h>
 #    define lseek64 lseek
 #endif
 
 #if CX_SYSTEM_NETBSD
 #    include <lwp.h>
-#    include <stdio.h>
 #    define lseek64 lseek
 #endif
 
 #if CX_SYSTEM_HAIKU
 #    include <kernel/OS.h>
 #    include <pthread.h>
-#    include <stdio.h>
 #    define lseek64 lseek
 #endif
 
@@ -349,6 +348,14 @@
 
 #if CX_NEON
 #    include <arm_neon.h>
+#endif
+
+#include <stdio.h>
+#include <string.h>
+
+#ifdef __cplusplus
+#    include <atomic>
+#    include <initializer_list>
 #endif
 
 // Primitive types
@@ -651,19 +658,14 @@ inline constexpr f64 f64_max = F64_MAX;
 [[gnu::format(printf, 5, 6)]]
 #    endif
 inline void cx_assert_handler(
-    char const*  kind,
-    char const*  cond,
-    char const*  file,
-    i64          line,
-    char const*  msg,
+    [[maybe_unused]] char const*  kind,
+    [[maybe_unused]] char const*  cond,
+    [[maybe_unused]] char const*  file,
+    [[maybe_unused]] i64          line,
+    [[maybe_unused]] char const*  msg,
     ...
 ) noexcept {
     // TODO:(manu) Avoid this default definition.
-    (void)kind;
-    (void)cond;
-    (void)file;
-    (void)line;
-    (void)msg;
     cx_debug_trap();
 }
 #endif

@@ -1,5 +1,3 @@
-#include <stdio.h>
-
 #include "libcx/uti/tuple.hh"
 
 int main()

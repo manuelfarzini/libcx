@@ -3,8 +3,6 @@
 #ifndef CX_CONF_TYPE_HH
 #define CX_CONF_TYPE_HH
 
-#include <initializer_list>
-
 #include "libcx/conf/hal.hh"
 #include "libcx/conf/macro.hh"
 

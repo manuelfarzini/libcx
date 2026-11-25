@@ -44,16 +44,14 @@ struct MultiArray
 
 CX_CONCEPT_GEN_TEMPL(MultiArray, is_multi_array, SomeMultiArray, PlainPassiveType... Ts, Ts...);
 
-template<PlainPassiveType... Ts>
-inln priv fn rep_ok(MultiArray<Ts...> const& arr) noexce -> b32
+template<PlainPassiveType... Ts, isize... I>
+inln priv fn _rep_ok(MultiArray<Ts...> const& arr, IndexSeq<I...>) noexce -> b32
 {
     if (arr.len < 0 || arr.cap < 0 || arr.len > arr.cap) {
         return false;
     }
     if (arr.cap == 0) {
-        return [&]<isize... I>(IndexSeq<I...>) -> b32 {
-            return ((get<I>(arr.ptrs) == null) && ...);
-        }(index_seq<sizeof...(Ts)>{});
+        return ((get<I>(arr.ptrs) == null) && ...);
     }
     if (get<0>(arr.ptrs) == null || arr.alc.call == null ||
         uptr(get<0>(arr.ptrs)) % multi_align_of<Ts...>() != 0)
@@ -61,9 +59,7 @@ inln priv fn rep_ok(MultiArray<Ts...> const& arr) noexce -> b32
         return false;
     }
     auto expected = multi_bind<Ts...>(get<0>(arr.ptrs), arr.cap);
-    return [&]<isize... I>(IndexSeq<I...>) -> b32 {
-        return ((get<I>(arr.ptrs) == get<I>(expected)) && ...);
-    }(index_seq<sizeof...(Ts)>{});
+    return ((get<I>(arr.ptrs) == get<I>(expected)) && ...);
 }
 
 /**
@@ -96,7 +92,7 @@ inln fn make_multi_array(
     auto [ptr, err] = multi_mem_alloc<Ts...>(alc, cap, flags)
         or_return {MultiArray<Ts...>{{}, 0, 0, alc}, err};
     auto arr = MultiArray<Ts...>{multi_bind<Ts...>(ptr, cap), 0, cap, alc};
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return {arr, none};
 }
 
@@ -124,7 +120,7 @@ fn reserve(MultiArray<Ts...>& arr, isize new_cap) noexce -> ErrorCode
         or_return err;
     arr.ptrs = multi_bind<Ts...>(ptr, new_cap);
     arr.cap = new_cap;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
 }
 
@@ -153,7 +149,8 @@ fn resize(
     if (new_len < 0) {
         return Err_InvalidArg;
     }
-    auto err = reserve(arr, new_len) or_return err;
+    auto err = reserve(arr, new_len)
+        or_return err;
     if (new_len > arr.len) {
         if (flags & AllocFlag_Zero) {
             err = multi_init_zero<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len)
@@ -163,7 +160,7 @@ fn resize(
         }
     }
     arr.len = new_len;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
 }
 
@@ -184,7 +181,8 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
         return none;
     }
     if (arr.len == 0) {
-        auto [_, err] = mem_free(arr.alc, get<0>(arr.ptrs)) or_return err;
+        auto [_, err] = mem_free(arr.alc, get<0>(arr.ptrs))
+            or_return err;
         arr.ptrs = {};
         arr.cap = 0;
         return none;
@@ -193,7 +191,7 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
         or_return err;
     arr.ptrs = multi_bind<Ts...>(ptr, arr.len);
     arr.cap = arr.len;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
 }
 
@@ -211,12 +209,13 @@ template<PlainPassiveType... Ts>
 fn free(MultiArray<Ts...>& arr) noexce -> ErrorCode
 {
     if (get<0>(arr.ptrs) != null) {
-        auto [_, err] = mem_free(arr.alc, get<0>(arr.ptrs)) or_return err;
+        auto [_, err] = mem_free(arr.alc, get<0>(arr.ptrs))
+            or_return err;
     }
     arr.ptrs = {};
     arr.len = 0;
     arr.cap = 0;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
 }
 
@@ -289,6 +288,14 @@ inln fn get_elm(Arr const& arr, isize col) noexce -> auto const&
     return get_row<Row>(arr)[col];
 }
 
+template<typename Ptr, typename Ptrs, isize... I>
+inln priv fn _get_multi_elm(Ptrs const& ptrs, isize row, isize col, IndexSeq<I...>) noexce -> Ptr
+{
+    Ptr ptr = null;
+    cx_unused(((row == I ? (ptr = get<I>(ptrs) + col, true) : false) || ...));
+    return ptr;
+}
+
 /**
     Returns the address of an element selected by runtime row and column indices.
     @arg
@@ -305,11 +312,7 @@ template<SomeMultiArray Arr>
 inln fn get_elm(Arr& arr, isize row, isize col) noexce -> mutaptr
 {
     cx_assert(col >= 0 && col < arr.len);
-    mutaptr ptr = null;
-    [&]<isize... I>(IndexSeq<I...>) {
-        ((row == I ? (ptr = get<I>(arr.ptrs) + col, true) : false) || ...);
-    }(index_seq<Arr::rows>{});
-    return ptr;
+    return _get_multi_elm<mutaptr>(arr.ptrs, row, col, index_seq<Arr::rows>{});
 }
 
 /**
@@ -328,11 +331,13 @@ template<SomeMultiArray Arr>
 inln fn get_elm(Arr const& arr, isize row, isize col) noexce -> readptr
 {
     cx_assert(col >= 0 && col < arr.len);
-    readptr ptr = null;
-    [&]<isize... I>(IndexSeq<I...>) {
-        ((row == I ? (ptr = get<I>(arr.ptrs) + col, true) : false) || ...);
-    }(index_seq<Arr::rows>{});
-    return ptr;
+    return _get_multi_elm<readptr>(arr.ptrs, row, col, index_seq<Arr::rows>{});
+}
+
+template<SomeMultiArray Arr, isize... I, typename... Ts>
+inln priv fn _append_multi_rows(Arr& arr, IndexSeq<I...>, Ts&&... values) noexce -> void
+{
+    ((get<I>(arr.ptrs)[arr.len] = forward<Ts>(values)), ...);
 }
 
 /**
@@ -352,13 +357,12 @@ fn append(Arr& arr, Ts&&... values) noexce -> ErrorCode with (sizeof...(Ts) == A
 {
     if (arr.len == arr.cap) {
         cx_assert(arr.cap <= ISIZE_MAX / 2);
-        auto err = reserve(arr, arr.cap > 0 ? arr.cap * 2 : 1) or_return err;
+        auto err = reserve(arr, arr.cap > 0 ? arr.cap * 2 : 1)
+            or_return err;
     }
-    [&]<isize... I>(IndexSeq<I...>) {
-        ((get<I>(arr.ptrs)[arr.len] = forward<Ts>(values)), ...);
-    }(index_seq<Arr::rows>{});
+    _append_multi_rows(arr, index_seq<Arr::rows>{}, forward<Ts>(values)...);
     arr.len++;
-    cx_assert(rep_ok(arr));
+    cx_assert(_rep_ok(arr, index_seq<Arr::rows>{}));
     return none;
 }
 

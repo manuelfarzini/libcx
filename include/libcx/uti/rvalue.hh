@@ -108,9 +108,9 @@ using common_ref_rval = ___common_ref_rval<Ts...>::Type;
 // Binds to `const&&` if there is an rvalue.
 // Prevents an immediate copy.
 #ifndef cx_condition_ref
-#    define cx_condition_ref(b, l, r)                           \
-        (b ? static_cast<common_ref<declt((l)), declt((r))>>(l) \
-           : static_cast<common_ref<declt((l)), declt((r))>>(r))
+#    define cx_condition_ref(b, l, r)                 \
+        (b ? common_ref<declt((l)), declt((r))>(l)   \
+           : common_ref<declt((l)), declt((r))>(r))
 #endif
 
 // Example of usage:

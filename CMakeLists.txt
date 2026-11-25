@@ -44,8 +44,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED YES)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 ### Output directories
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 ### compile_commands.json
@@ -53,8 +53,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 ### Compiler flags
 set(CFLAGS "")
-set(CFLAGS_DEBUG -g -O0 -D_DEBUG)
-set(CFLAGS_RELEASE -O3 -DNDEBUG)
 if(NOT MSVC)
   list(APPEND CFLAGS
     -Wall
@@ -70,27 +68,13 @@ else()
   list(APPEND CFLAGS /W4 /permissive-)
 endif()
 
-### Define source files
-file(GLOB CXX_SOURCES "src/*.cpp" "src/*.cc")
+#-- NATIVE I/O --#
 
-### Define target
-add_executable(${PROJECT_NAME} ${CXX_SOURCES})
-
-### Include headers
-target_include_directories(${PROJECT_NAME} PRIVATE include)
-target_include_directories(${PROJECT_NAME} PRIVATE extern)
-target_include_directories(${PROJECT_NAME} PRIVATE /opt/homebrew/include)
-target_include_directories(${PROJECT_NAME} PRIVATE /Users/manuelfarzini/Personal/dev/opt)
-
-### Apply cflags to target
-target_compile_options(${PROJECT_NAME} PRIVATE ${CFLAGS})
-target_compile_options(${PROJECT_NAME} PRIVATE
-  $<$<CONFIG:Debug>:${CFLAGS_DEBUG}>
-  $<$<CONFIG:Release>:${CFLAGS_RELEASE}>
-)
-
-### Apply LLVM libc++ config (macOS+Clang)
-use_llvm_libcxx(${PROJECT_NAME})
+add_library(libcx_io STATIC lib/io/native.cc lib/io/file_stream.cc)
+set_target_properties(libcx_io PROPERTIES OUTPUT_NAME cx_io)
+target_include_directories(libcx_io PUBLIC include)
+target_compile_features(libcx_io PUBLIC cxx_std_23)
+target_compile_options(libcx_io PRIVATE ${CFLAGS})
 
 #-- TESTS --#
 
@@ -112,6 +96,9 @@ if(BUILD_TESTING)
 
   libcx_add_test(test_memory test/test_memory.cc)
   libcx_add_test(test_dynamic_array test/test_dynamic_array.cc)
+  libcx_add_test(test_io test/test_io.cc)
+  target_link_libraries(test_io PRIVATE libcx_io)
+  set_tests_properties(test_io PROPERTIES TIMEOUT 30)
   libcx_add_test(test_array_local include/libcx/arr/test_array.cc)
   target_compile_definitions(test_array_local PRIVATE
     CX_TEST_DYNAMIC_ARRAY CX_TEST_INLINE_ARRAY CX_TEST_STATIC_ARRAY

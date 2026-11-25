@@ -1,0 +1,52 @@
+/** @file libcx/io/file_stream.hh **/
+
+#ifndef CX_IO_FILE_STREAM_HH
+#define CX_IO_FILE_STREAM_HH
+
+#include "libcx/arr/slice.hh"
+#include "libcx/conf/macro.hh"
+#include "libcx/io/file.hh"
+#include "libcx/io/io.hh"
+#include "libcx/io/stream.hh"
+
+namespace cx {
+inline namespace io {
+
+/**
+    A sequential reader borrowing an open `File`.
+    @inv
+    - After initialization, `reader.data` points to this object. Do not copy or relocate
+      the live adapter or use its reader after the adapter, file or buffer expires.
+    @inf
+    - Read-ahead advances the file cursor. Do not interleave sequential access or seek
+      outside the adapter while it is active. Abandoning the adapter discards unread data.
+**/
+struct FileReader
+{
+    Io      io;
+    File    file;
+    Reader  reader;
+};
+
+/**
+    A sequential writer borrowing an open `File`.
+    @inv
+    - After initialization, `writer.data` points to this object. Do not copy or relocate
+      the live adapter or use its writer after the adapter, file or buffer expires.
+    @inf
+    - Do not interleave sequential access or seek outside the adapter while it is active.
+    - Flush explicitly before closing the file or switching to another access path.
+**/
+struct FileWriter
+{
+    Io      io;
+    File    file;
+    Writer  writer;
+};
+
+proc init_file_reader(FileReader& stream, Io io, File file, Slice<u8> buf = {}) noexce -> void;
+proc init_file_writer(FileWriter& stream, Io io, File file, Slice<u8> buf = {}) noexce -> void;
+
+}       // namespace io
+}       // namespace cx
+#endif  // CX_IO_FILE_STREAM_HH

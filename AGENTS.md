@@ -16,6 +16,8 @@ for new APIs or changed semantics. Existing code may predate these conventions.
   Existing minimal iterator members are provisional, not a precedent.
 - Functional ideas may inform pure transformations and composition, but do not displace the
   procedural model. No exceptions, RTTI, implicit allocations, or abandoned error abstractions.
+- Use named procedures rather than handwritten lambdas in ordinary code. Macros and special
+  utilities such as `defer` may use lambdas internally when the mechanism requires them.
 - Favor cohesion, locality, and understandable control flow over prescriptive Clean Code
   rules. There are no arbitrary limits on function length, parameter count, or header length.
   Avoid speculative abstractions, wrappers that merely rename, unnecessary defensive checks,
@@ -45,18 +47,23 @@ Existing low-level runtime and OS/ABI interfaces must be inspected in context.
   retain lowercase names. Do not mechanically rename primitive-like facilities.
 - Prefer full type names (`Allocator`); abbreviations are appropriate in related flag/mode
   families (`AllocFlag_*`, `AllocMode_*`). Use short parameter names where the type supplies
-  context (`Allocator a`), descriptive names otherwise. A function marked `priv` needs no
-  leading underscore.
+  context (`Allocator a`), descriptive names otherwise.
+- `priv` marks a private implementation procedure and requires a leading underscore
+  (`_helper`). Use `intern` for other procedures with internal linkage, such as test
+  cases, without adding an underscore. Public procedures use neither.
 - `cx` is the only non-inline namespace. Most modules use `inline namespace <module>`;
   foundational traits, concepts, and similar facilities may live directly in `cx`. Free
   functions in `cx` do not carry a redundant `cx_` prefix.
 - Public helper macros use `cx_snake_case`, code-generation macros `CX_UPPER_CASE`;
   implementation macros use `cx__snake_case` or `CX__UPPER_CASE`. Keyword aliases are
   exceptions. Do not expose internal macros as public APIs.
-- Preserve semantic aliases such as `fn`, `func`, `onedef`, `cons`, `inln`, `noexce`, and
-  `with`. Prefer `fn` for functions, `func` for function types where applicable, and `onedef`
-  for variable definitions. Do not rename/remove aliases or add new ones without a specific
-  need and approval.
+- Preserve semantic aliases such as `fn`, `func`, `onedef`, `cons`, `inln`, `noexce`,
+  `priv`, `intern`, and `with`. Prefer `fn` for functions, `func` for function types where
+  applicable, and `onedef` for variable definitions. Do not rename/remove aliases or add
+  new ones without a specific need and approval.
+- Prefer function-style casts such as `int(x)` where the type syntax permits. Otherwise
+  use `cast(T, x)`. Do not spell raw C-style casts such as `(int)x` or use named C++ casts.
+  An unevaluated language trait may name the exact cast it is testing.
 - `none` and `null` are both `ZeroType` values: use `none` for zero/no-error results and
   `null` for null pointers. Zero need not be a named error enumerator.
 
@@ -129,7 +136,9 @@ class, enum, and union opening braces on a new line. Function braces follow the 
 decision tree below, not an unconditional Allman rule; empty functions use that same decision
 tree. Namespace and control-flow braces stay on the same line for single-line conditions;
 multiline `if`, `for`, `while`, and similar conditions put the opening brace on a separate line.
-Keep `else` attached to the preceding closing brace. Lambda, `catch`, `while`, case-label, and
+Keep `else` attached to the preceding closing brace. Always brace handwritten conditional
+bodies, even for a single statement. Indent `case` and `default` labels one level inside
+`switch`; indent unbraced statements under a label one more level. `catch`, `while`, and
 `extern` braces follow the same compact style. Empty records stay compact. Traits/concepts can
 use compact braces.
 
@@ -183,7 +192,7 @@ inln fn valid(Span const& span) noexce -> b32
 }       // namespace cx
 ```
 
-Keep simple expressions, loops, conditions, and lambdas inline. Use one struct field or enum
+Keep simple expressions, loop headers, and conditions inline. Use one struct field or enum
 item per line. Align related parameters, call arguments, enum items/constants, and struct
 fields where useful, with two-space column separation where applicable. Do not align unrelated
 local declarations, assignments, or conditions.
@@ -213,6 +222,10 @@ auto right = <other_expression>;
 Use one space around `=` for those locals; adjacency alone does not justify alignment.
 
 ### Signatures, templates, and constraints
+
+Put declaration attributes such as `inln`, `noinln`, and `nodisc` before linkage markers
+and other declaration keywords, for example `noinln intern fn helper()` or
+`inln priv fn _helper()`. A preceding `template` or template constraint stays separate.
 
 **Rule — decide wrapping in this order.** Count the complete signature, including indentation,
 attributes, function name, parameters, qualifiers, return type, and any trailing `with`.
@@ -574,10 +587,12 @@ or `// XXX:(manu) ...`. When an end-of-line comment helps, put exactly two space
 
 ### Header and API organization
 
-Use `.hh` headers, file comments where appropriate, include guards, direct includes, and
-coherent module namespaces. Do not rely on transitive includes or introduce a lower-level
-header's dependency on a higher-level abstraction. Prefer cohesive headers over arbitrary
-splitting. Subject to declaration dependencies, order contents as follows:
+Use `.hh` headers, file comments where appropriate, include guards, direct libcx includes,
+and coherent module namespaces. Keep system, C/C++ library, and compiler headers in
+`libcx/conf/hal.hh` only, with platform or language guards as needed. Include libcx
+dependencies directly rather than relying on unrelated transitive libcx headers. Do not
+introduce a lower-level header's dependency on a higher-level abstraction. Prefer cohesive
+headers over arbitrary splitting. Subject to declaration dependencies, order contents as follows:
 
 1. File comment, guard, direct includes, namespace opening.
 2. Foundational constants/definitions; types, structs, enums, and aliases; module traits and
@@ -620,7 +635,7 @@ before and after the label.
 
 ## Development workflow and restrictions
 
-- Work primarily in `include/` and `src/`; inspect relevant code and direct dependencies.
+- Work primarily in `include/` and `lib/`; inspect relevant code and direct dependencies.
 - Do not inspect or modify `test/`, `extern/`, `build/`, `.cache/`, `.clang-format`,
   or `Doxyfile*` unless requested.
 - Preserve user changes and unrelated code; make focused changes. Add no dependencies
