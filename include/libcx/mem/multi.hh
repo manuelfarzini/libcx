@@ -11,7 +11,13 @@
 namespace cx {
 inline namespace mem {
 
-/** Returns the maximum alignment required by the row types, including `DEF_ALIGN`. **/
+/**
+    Returns the alignment required by all row types.
+    @par
+    - `Ts`: the row element types.
+    @ret
+    - The maximum of `DEF_ALIGN` and the alignment of each row type [B].
+**/
 template<typename... Ts>
 inln cons fn multi_align_of() noexce -> isize
 {
@@ -20,7 +26,17 @@ inln cons fn multi_align_of() noexce -> isize
     return align;
 }
 
-/** Returns the allocation size for `num` elements in each row. **/
+/**
+    Returns the byte size of a shared allocation for `num` elements per row.
+    @par
+    - `Ts`: the row element types.
+    @arg
+    - `num`: the number of elements in each row.
+    @ret
+    - The total allocation size [B].
+    @req
+    - `num` is nonnegative and the resulting size is representable by `isize`.
+**/
 template<typename... Ts>
 inln cons fn multi_size_of(isize num) noexce -> isize
 {
@@ -36,14 +52,35 @@ inln cons fn multi_size_of(isize num) noexce -> isize
     return off;
 }
 
-/** Returns the next row's aligned offset after a region of `num` elements. **/
+/**
+    Returns the aligned offset of a row following `num` elements of type `T`.
+    @par
+    - `T`: the preceding row element type.
+    - `U`: the next row element type.
+    @arg
+    - `off`: the offset of the preceding row [B].
+    - `num`: the number of elements in the preceding row.
+    @ret
+    - The aligned offset of the next row [B].
+**/
 template<typename T, typename U>
 inln cons fn multi_align_up_next(isize off, isize num) noexce -> isize
 {
     return align_up(off + num * size_of(T), align_of(U));
 }
 
-/** Binds row pointers into the shared allocation at the requested capacity. **/
+/**
+    Binds typed row pointers to a shared allocation.
+    @par
+    - `Ts`: the row element types.
+    @arg
+    - `ptr`: the shared allocation.
+    - `cap`: the capacity of each row.
+    @ret
+    - A tuple containing the pointer to each row.
+    @req
+    - `ptr` refers to an allocation laid out for `Ts` with capacity `cap`.
+**/
 template<typename... Ts>
 inln cons fn multi_bind(mutaptr ptr, isize cap) noexce -> Tuple<Ts*...>
 {
@@ -56,8 +93,21 @@ inln cons fn multi_bind(mutaptr ptr, isize cap) noexce -> Tuple<Ts*...>
     return {bind_one.template operator()<Ts>()...};
 }
 
-/** Copies `num` values per row between shared multi-row allocations. **/
-template<PassiveValue... Ts>
+/**
+    Copies `num` values per row between shared multi-row allocations.
+    @par
+    - `Ts`: the passive row element types.
+    @arg
+    - `dst`: the destination allocation.
+    - `dst_cap`: the capacity of each destination row.
+    - `src`: the source allocation.
+    - `src_cap`: the capacity of each source row.
+    - `num`: the number of values to copy per row.
+    @req
+    - Each allocation has the layout and capacity described by its arguments.
+    - Source and destination storage do not overlap.
+**/
+template<PassiveType... Ts>
 inln fn multi_mem_copy(
     mutaptr  dst,
     isize    dst_cap,
@@ -80,15 +130,38 @@ inln fn multi_mem_copy(
     (copy_one.template operator()<Ts>(), ...);
 }
 
-/** Copies `num` values per row between equally sized shared allocations. **/
-template<PassiveValue... Ts>
+/**
+    Copies `num` values per row between equally sized shared allocations.
+    @par
+    - `Ts`: the passive row element types.
+    @arg
+    - `dst`: the destination allocation.
+    - `src`: the source allocation.
+    - `num`: the capacity and number of values in each row.
+    @req
+    - Both allocations have the layout for `Ts` and capacity `num`.
+    - Source and destination storage do not overlap.
+**/
+template<PassiveType... Ts>
 inln fn multi_mem_copy(mutaptr dst, readptr src, isize num) noexce -> void
 {
     multi_mem_copy<Ts...>(dst, num, src, num, num);
 }
 
-/** Relocates each live row while preserving its alignment at the new capacity. **/
-template<PassiveValue... Ts>
+/**
+    Relocates live rows in place when the shared layout changes capacity.
+    @par
+    - `Ts`: the passive row element types.
+    @arg
+    - `ptr`: the shared allocation.
+    - `old_cap`: the current capacity of each row.
+    - `new_cap`: the new capacity of each row.
+    - `num`: the number of live values in each row.
+    @req
+    - The allocation contains `old_cap` elements per row and has room for the new layout.
+    - `num` does not exceed either capacity.
+**/
+template<PassiveType... Ts>
 inln priv fn multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num) noexce -> void
 {
     isize sizes[] = {size_of(Ts)...};
@@ -111,22 +184,66 @@ inln priv fn multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num
     }
 }
 
-/** Value-initializes `num` values in each row starting at `beg`. **/
-template<PassiveValue... Ts>
-inln fn multi_init_value(mutaptr ptr, isize cap, isize beg, isize num) noexce -> void
+/**
+    Zeroes the bytes of a range in every row and starts object lifetimes when permitted.
+    @par
+    - `Ts`: the passive row element types.
+    @arg
+    - `ptr`: the shared allocation.
+    - `cap`: the capacity of each row.
+    - `beg`: the first element index to initialize.
+    - `num`: the number of elements to initialize in each row.
+    @req
+    - `ptr` has the shared layout for `Ts` and capacity `cap`.
+    - `[beg, beg + num)` lies within each row.
+    @ret
+    - `none` if all ranges are zeroed.
+    - The error returned by `mem_zero` otherwise.
+**/
+template<PassiveType... Ts>
+inln fn multi_init_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> ErrorCode
+{
+    cx_assert(ptr != null && beg >= 0 && num > 0 && beg <= cap && num <= cap - beg);
+    isize off = 0;
+    ErrorCode err = none;
+    auto init_one = [&]<typename T>() {
+        off = align_up(off, align_of(T));
+        if (!err) {
+            err = init_zero<T>(byteptr(ptr) + off + beg * size_of(T), num);
+        }
+        off += cap * size_of(T);
+    };
+    (init_one.template operator()<Ts>(), ...);
+    return err;
+}
+
+template<PassiveType... Ts>
+inln fn multi_init_uninit(mutaptr ptr, isize cap, isize beg, isize num) noexce -> void
 {
     cx_assert(ptr != null && beg >= 0 && num > 0 && beg <= cap && num <= cap - beg);
     isize off = 0;
     auto init_one = [&]<typename T>() {
         off = align_up(off, align_of(T));
-        init_value<T>(byteptr(ptr) + off + beg * size_of(T), num);
+        init_uninit<T>(byteptr(ptr) + off + beg * size_of(T), num);
         off += cap * size_of(T);
     };
     (init_one.template operator()<Ts>(), ...);
 }
 
-/** Zeroes `num` values in each row starting at `beg`. **/
-template<PassiveValue... Ts>
+/**
+    Zeroes a range in every row of a shared allocation.
+    @par
+    - `Ts`: the passive row element types.
+    @arg
+    - `ptr`: the shared allocation.
+    - `cap`: the capacity of each row.
+    - `beg`: the first element index to zero.
+    - `num`: the number of elements to zero in each row.
+    @req
+    - `ptr` has the shared layout for `Ts` and capacity `cap`.
+    - `[beg, beg + num)` lies within each row.
+**/
+template<PassiveType... Ts>
 inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> void
 {
     cx_assert(ptr != null && beg >= 0 && num > 0 && beg <= cap && num <= cap - beg);
@@ -141,9 +258,16 @@ inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> v
 }
 
 /**
-    Asserts that the layout for `cap` elements per row fits in `isize`.
+    Checks that the layout for `cap` elements per row is representable.
+    @par
+    - `Ts`: the row element types.
+    @arg
+    - `cap`: the capacity of each row.
     @req
-    - `cap` is positive and the computed size of all rows is representable by `isize`.
+    - `cap` is positive.
+    - The combined row size is representable by `isize`.
+    @inf
+    - Violating a requirement triggers a soft assertion.
 **/
 template<typename... Ts>
 inln priv fn multi_assert_capacity(isize cap) noexce -> void
@@ -162,16 +286,20 @@ inln priv fn multi_assert_capacity(isize cap) noexce -> void
 
 /**
     Allocates one aligned block containing `cap` elements per row.
+    @par
+    - `Ts`: the passive element types stored in the rows.
     @arg
-    - `a`: allocator for the shared block.
-    - `cap`: capacity of each row.
-    - `flags`: allocation flags.
+    - `a`: the allocator that owns the shared block.
+    - `cap`: the capacity of each row.
+    - `flags`: the allocation options.
     @req
-    - `cap` is positive and the combined layout size is representable by `isize`.
+    - `cap` is positive.
+    - The combined layout size is representable by `isize`.
     @ret
-    - The allocation and `none`, or an allocator error.
+    - `ptr, none` if allocation succeeds.
+    - `null, err` if allocation fails.
 **/
-template<PassiveValue... Ts>
+template<PassiveType... Ts>
 inln fn multi_mem_alloc(
     Allocator  a,
     isize      cap,
@@ -182,20 +310,27 @@ inln fn multi_mem_alloc(
 }
 
 /**
-    Resizes shared row storage, preserving `len` values per row on success.
+    Resizes shared row storage and preserves `len` values per row.
+    @par
+    - `Ts`: the passive element types stored in the rows.
     @arg
-    - `a`: allocator that owns `ptr`.
-    - `ptr`: shared allocation, or null to allocate.
-    - `old_cap`: old capacity of each row.
-    - `new_cap`: requested capacity of each row.
-    - `len`: number of live values per row to preserve.
-    - `flags`: controls initialization of newly added bytes.
+    - `a`: the allocator that owns the shared block.
+    - `ptr`: the existing shared block, or `null` to allocate.
+    - `old_cap`: the existing capacity of each row.
+    - `new_cap`: the requested capacity of each row.
+    - `len`: the number of live values to preserve in each row.
+    - `flags`: the options for initializing added storage.
     @req
-    - The combined layout for positive capacities is representable by `isize`.
+    - The combined layouts are representable by `isize`.
     @ret
-    - The resized block and `none`, or the allocator error with the original block retained.
+    - `new_ptr, none` if resize succeeds.
+    - `ptr, err` if resize fails.
+    - `ptr, Err_InvalidArg` if `new_cap` is non-positive or `len` is outside
+      `[0, old_cap]` or exceeds `new_cap`.
+    @inf
+    - Newly added values are zeroed when `AllocFlag_Zero` is set.
 **/
-template<PassiveValue... Ts>
+template<PassiveType... Ts>
 inln fn multi_mem_resize(
     Allocator  a,
     mutaptr    ptr,
@@ -244,7 +379,8 @@ CX_TEST_DEFINE(mem_multi_basic)
     auto a = heap_allocator();
     auto [ptr, err] = multi_mem_alloc<i32, f64>(a, 2);
     cx_assert_hard(!err, "Allocation failed");
-    multi_init_value<i32, f64>(ptr, 2, 0, 2);
+    err = multi_init_zero<i32, f64>(ptr, 2, 0, 2);
+    cx_assert_hard(!err, "Initialization failed");
     auto rows = multi_bind<i32, f64>(ptr, 2);
     get<0>(rows)[0] = 42;
     get<1>(rows)[0] = 3.5;

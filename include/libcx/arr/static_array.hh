@@ -17,20 +17,25 @@ namespace cx {
 inline namespace arr {
 
 /**
-    Fixed-size inline storage with all `Cap` elements present.
+    A fixed-size array with all `Cap` elements present.
     @par
-    - `E`: value-initializable element type.
-    - `Cap`: positive number of elements.
-    - `S`: size type exposed by the array interface.
+    - `E`: the passive element type.
+    - `Cap`: the fixed number of elements.
+    - `S`: the size type exposed by the array interface.
+    @rep
+    - `buf`: the inline storage for all elements.
+    - `cap`: the fixed number of elements.
+    @inv
+    - `Cap` is positive.
 **/
-template<ValueInitble E, isize Cap, typename S = isize>
+template<PassiveType E, isize Cap, typename S = isize>
 with (Cap > 0) struct StaticArray
 {
     CX_DEFINE_MEMBER_TYPES(E, S);
     using Self = StaticArray<Elem, Cap, Size>;
 
     onedef glob cons Size cap{Cap};
-    Elem buf[Cap]{};
+    Elem buf[Cap];
 
     inln cons fn operator[](usize const i) noexce -> Elem& { return buf[i]; }
     inln cons fn operator[](usize const i) const noexce -> Elem const& { return buf[i]; }
@@ -44,7 +49,7 @@ with (Cap > 0) struct StaticArray
 CX_CONCEPT_GEN_TEMPL(StaticArray, is_static_array, SomeStaticArray,
                      VA_(typename Tp, isize Cap, typename Sz), VA_(Tp, Cap, Sz));
 
-template<ValueInitble E>
+template<PassiveType E>
 StaticArray(E) -> StaticArray<E, 1>;
 
 // TODO:(manu) convertible_to to bind to the first passed element type e.g. `StaticArray arr = {1u, 2, 3}`
@@ -72,10 +77,20 @@ cons fn operator!=(Arr const& a, Arr const& b) noexce -> b32
     return !(a == b);
 }
 
-/** Constructs a fixed-size array containing the supplied values. **/
+/**
+    Constructs a fixed-size array containing the supplied values.
+    @par
+    - `E`: the type of the supplied values.
+    - `Es`: the types of any additional supplied values.
+    @arg
+    - `value`: the first value.
+    - `values`: the remaining values.
+    @ret
+    - A fixed-size array whose capacity equals the number of supplied values.
+**/
 template<typename E, typename... Es>
 cons fn static_array(E&& value, Es&&... values) noexce -> StaticArray<PlainT<E>, 1 + sizeof...(Es)>
-    with (PassiveValue<PlainT<E>> && (same_as<PlainT<E>, PlainT<Es>> && ...))
+    with (PassiveType<PlainT<E>> && (same_as<PlainT<E>, PlainT<Es>> && ...))
 {
     return {{forward<E>(value), forward<Es>(values)...}};
 }
@@ -92,17 +107,34 @@ inln cons fn slice(Arr& arr, isize lo, isize hi) noexce -> declt(slice(arr))
     return slice(slice(arr), lo, hi);
 }
 
-/** Sets every element to `value`. **/
+/**
+    Sets every array element to `value`.
+    @par
+    - `Arr`: the fixed-size array type.
+    @arg
+    - `arr`: the array whose elements are set.
+    - `value`: the value copied to each element.
+**/
 template<SomeStaticArray Arr>
-inln fn fill(Arr& arr, ElemIn<Arr> value) noexce -> void with PassiveValue<ElemIn<Arr>>
+inln fn fill(Arr& arr, ElemIn<Arr> value) noexce -> void with PassiveType<ElemIn<Arr>>
 {
     fill(slice(arr), value);
 }
 
-/** Copies up to the fixed array capacity; returns the number of elements copied. **/
+/**
+    Copies values from `src` up to the capacity of `arr`.
+    @par
+    - `Arr`: the fixed-size array type.
+    - `E`: the source element type.
+    @arg
+    - `arr`: the destination array.
+    - `src`: the source view.
+    @ret
+    - The number of elements copied.
+**/
 template<SomeStaticArray Arr, typename E>
 inln fn copy(Arr& arr, Slice<E> src) noexce -> isize
-    with (PassiveValue<ElemIn<Arr>> && same_as<ElemIn<Arr> const, E const>)
+    with (PassiveType<ElemIn<Arr>> && same_as<ElemIn<Arr> const, E const>)
 {
     return copy(slice(arr), src);
 }

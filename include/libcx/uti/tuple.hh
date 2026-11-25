@@ -17,16 +17,21 @@ namespace cx {
 inline namespace uti {
 
 /**
-    A tuple that can hold up to 8 elements.
+    A tuple containing one to eight elements.
     @par
-    - `Ts...`: the types of the elements
+    - `Types...`: the element types.
+    @rep
+    - Each tuple element is stored in a corresponding `eN` field.
+    @inf
+    - The tuple provides compile-time access by index and by unique element type.
 **/
 template<typename... Types>
 struct Tuple;
 
 /**
-    Go-style multiple return: a `Tuple` used to carry results alongside an
-    `ErrorCode`.
+    An alias for `Tuple` used to represent multiple return values.
+    @par
+    - `Ts...`: the types of the returned values.
 **/
 template<typename... Ts>
 using Res = Tuple<Ts...>;

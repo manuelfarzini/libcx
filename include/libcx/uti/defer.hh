@@ -29,7 +29,7 @@ inln cons fn defer_wrapper(F&& f) noexce -> DeferWrapper<F>
 }
 
 #ifndef defer
-#    define defer(_BODY_) fn CX_UNIQ(_defer_) = cx::uti::defer_wrapper([&]() inln_clos { _BODY_; })
+#    define defer(_BODY_) auto CX_UNIQ(_defer_) = cx::uti::defer_wrapper([&]() inln_clos { _BODY_; })
 #endif
 
 #ifndef cx_defer_loop

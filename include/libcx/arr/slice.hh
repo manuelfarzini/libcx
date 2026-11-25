@@ -15,13 +15,19 @@ namespace cx {
 inline namespace arr {
 
 /**
-    Non-owning view of contiguous elements; copying a view copies only `ptr` and `len`.
+    A non-owning view of contiguous elements.
+    @rep
+    - `ptr`: the first viewed element.
+    - `len`: the number of viewed elements.
+    @par
+    - `E`: the viewed element type.
     @inv
-    - `0 <= len <= ISIZE_MAX / size_of(E)`; `ptr` is non-null when `len > 0`.
+    - `0 <= len <= ISIZE_MAX / size_of(E)`.
+    - `ptr` is non-null when `len` is positive.
     - The viewed elements are live and accessible for the lifetime of each use.
     @inf
-    - `Slice<E const>` is read-only. Const indexing/iteration expose const elements;
-      copying a `Slice<E>` descriptor does not make its backing storage const.
+    - `Slice<E const>` is read-only.
+    - Copying a `Slice<E>` descriptor does not make its backing storage const.
     - No operation allocates, frees, or resizes backing storage.
     - Relocation, destruction, or shortening of backing storage can invalidate the view.
 **/
@@ -68,9 +74,16 @@ cons fn operator!=(Slice<E> const& a, Slice<U> const& b) noexce -> b32
 
 /**
     Creates a view of existing storage.
+    @par
+    - `E`: the element type.
+    @arg
+    - `ptr`: the first element in the storage.
+    - `len`: the number of elements in the view.
+    @ret
+    - A view containing `ptr` and `len`.
     @req
     - `0 <= len <= ISIZE_MAX / size_of(E)`.
-    - For positive `len`, `ptr` refers to at least `len` live, aligned, accessible elements.
+    - For positive `len`, `ptr` refers to at least `len` live and accessible elements.
 **/
 template<typename E>
 inln cons fn slice(E* ptr, isize len) noexce -> Slice<E>
@@ -87,7 +100,15 @@ inln cons fn slice(E (&buf)[N]) noexce -> Slice<E>
 }
 
 /**
-    Creates a subview of the half-open range `[lo, hi)` without changing the backing storage.
+    Creates a subview of the half-open range `[lo, hi)`.
+    @par
+    - `E`: the element type.
+    @arg
+    - `view`: the source view.
+    - `lo`: the first element index in the subview.
+    - `hi`: the end index of the subview.
+    @ret
+    - A view of the selected elements.
     @req
     - `0 <= lo <= hi <= view.len`.
 **/
@@ -111,23 +132,40 @@ inln cons fn slice(Slice<E>&& view, isize lo, isize hi) noexce -> Slice<E>
     return slice(view, lo, hi);
 }
 
+/**
+    Determines whether `view` contains no elements.
+    @par
+    - `E`: the element type.
+    @arg
+    - `view`: the view to inspect.
+    @ret
+    - `true` if `view.len` is zero and `false` otherwise.
+**/
 template<typename E>
-/** Returns whether `view` contains no elements. **/
 inln cons fn is_empty(Slice<E> const& view) noexce -> b32
 {
     return view.len == 0;
 }
 
 /**
-    Copies up to the shorter length and returns the number of copied elements.
+    Copies elements from `src` up to the shorter view length.
+    @par
+    - `E`: the destination element type.
+    - `U`: the source element type.
+    @arg
+    - `dst`: the destination view.
+    - `src`: the source view.
+    @ret
+    - The number of elements copied.
     @req
-    - Both views describe live, accessible elements; destination elements are writable.
+    - Both views describe live and accessible elements.
+    - The destination elements are writable.
     @inf
     - Overlapping ranges are supported.
 **/
 template<typename E, typename U>
 inln fn copy(Slice<E> dst, Slice<U> src) noexce -> isize
-    with (same_as<E, rm_cv<E>> && PassiveValue<E> && same_as<E const, U const>)
+    with (same_as<E, rm_cv<E>> && PassiveType<E> && same_as<E const, U const>)
 {
     isize n = dst.len < src.len ? dst.len : src.len;
     if (n > 0) {
@@ -136,9 +174,16 @@ inln fn copy(Slice<E> dst, Slice<U> src) noexce -> isize
     return n;
 }
 
-template<typename E>
-/** Sets every viewed element to `value`. **/
-inln fn fill(Slice<E> dst, E value) noexce -> void with (same_as<E, rm_cv<E>> && PassiveValue<E>)
+/**
+    Sets every viewed element to `value`.
+    @par
+    - `E`: the element type.
+    @arg
+    - `dst`: the view whose elements are set.
+    - `value`: the value copied to each element.
+**/
+template<PassiveType E>
+inln fn fill(Slice<E> dst, E value) noexce -> void with (same_as<E, rm_cv<E>>)
 {
     for (isize i = 0; i < dst.len; i++) {
         mem_copy(dst.ptr + i, &value, 1);
@@ -147,7 +192,7 @@ inln fn fill(Slice<E> dst, E value) noexce -> void with (same_as<E, rm_cv<E>> &&
 
 // After shifting the tail, internal sources are split around the insertion point.
 // The inserted region cannot overwrite either surviving source segment.
-template<PassiveValue E>
+template<PassiveType E>
 priv fn insert_elements(
     E*        buf,
     isize     len,

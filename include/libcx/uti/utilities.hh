@@ -16,13 +16,26 @@
 namespace cx {
 inline namespace uti {
 
-/** Returns `true` if `x` is a power of two. **/
+/**
+    Determines whether `x` is a positive power of two.
+    @arg
+    - `x`: the integer to test.
+    @ret
+    - `true` if `x` is positive and has exactly one bit set.
+    - `false` otherwise.
+**/
 inln cons fn is_power_of_two(isize const x) noexce -> b32
 {
     return !(x <= 0) && !(x & (x - 1));
 }
 
-/** Holds if `x` is a power of two. **/
+/**
+    Determines whether the compile-time value `x` is a power of two.
+    @par
+    - `x`: the integer value to test.
+    @ret
+    - `true` if `x` is a positive power of two and `false` otherwise.
+**/
 template<isize x> proposition is_power2 = is_power_of_two(x);
 
 }       // namespace uti

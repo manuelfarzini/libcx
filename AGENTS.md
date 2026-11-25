@@ -356,7 +356,7 @@ template<typename T> proposition is_value_initble = {
     requires { T(); }
 };
 
-template<typename T> with PassiveValue<T>
+template<typename T> with PassiveType<T>
 struct Holder
 {
     T value;
@@ -408,7 +408,11 @@ valid operation and must be prevented to preserve memory safety.
 
 ### Memory, lifetime, and ownership
 
-`PassiveValue` means value-initializable, trivially copyable, and trivially destructible.
+`PassiveType` means scalar or aggregate, trivially copyable, and trivially destructible.
+A passive type need not be default-initializable. Container `resize` operations zero newly
+exposed element bytes by default and accept `AllocFlag_None` to leave the bytes unchanged.
+Zero bytes need not be a valid representation of every passive type. A caller must not read
+an element until its representation and any required subobject lifetimes are valid.
 A passive struct may explicitly own storage through a pointer, but its trivial destructor does
 not release it. Do not infer ownership from pointer representation or perform automatic
 recursive cleanup. Resource-specific cleanup must respect allocator capabilities and existing
@@ -421,6 +425,7 @@ construct values either. Use `Allocator` and preserve size and alignment. Prefer
 primitives and copying over placement construction for passive types:
 
 - `init_value` creates one `T{}` template value and copies it into valid aligned slots.
+- `init_zero` zeroes element bytes and uses `memmove` for implicit lifetime creation.
 - `init_args` creates a value from the supplied arguments and copies it as appropriate;
   repetition ordinarily does not require repeated construction.
 - `init_list` copies supplied elements. None of these helpers recursively manages resources.
@@ -433,10 +438,10 @@ when a byte-copy technique relies on them; do not hide undefined behavior or sil
 API semantics.
 
 For `DynamicArray` specifically, the intended aggregate fields are `buf`, `len`, `cap`, `alc`
-in that order, without default member initializers; elements are `PassiveValue`. `make` uses
+in that order, without default member initializers; elements are `PassiveType`. `make` uses
 explicit allocation, by default the heap allocator and `AllocFlag_Zero`; minimum allocated
 capacity 16 is specific to this API. `dynamic_array` is an explicit value factory; `reserve`
-changes capacity, `resize` value-initializes newly exposed elements, `shrink` preserves live
+changes capacity, `resize` zeroes newly exposed element bytes by default, `shrink` preserves live
 data and allocator limitations, and `free` explicitly deallocates while preserving ownership
 on recoverable failure. Maintain alignment, elements, and `0 <= len <= cap`. These examples
 do not authorize API changes or impose the same capacity policy on other containers.
@@ -466,6 +471,32 @@ Documentation is compact and proportional to complexity. Use `/** ... **/`, four
 interior indentation, no leading `*`, backticks around identifiers, and compact lists with
 periods. Keep sections adjacent unless spacing materially helps; omit irrelevant sections.
 A simple function may need only a sentence.
+
+For specification prose, use complete and consistent semi-formal sentences with articles
+where natural. Avoid semicolons and minimize commas. When a quantity has a relevant unit,
+include it in square brackets after the quantity name, such as `size [B]`, `align [B]`,
+`timeout [ms]`, or `rate [Hz]`. Use the unit appropriate to the API rather than treating
+`[B]` as a general marker. Write tuple results without braces, such as `null, none`. Expand
+existing specifications when needed to make behavior, arguments, requirements, and results
+clear. One-line specifications remain appropriate for genuinely elementary functions; do
+not mechanically expand them. A focused documentation pass may still choose to make all
+specifications in its scope extended for consistency.
+
+**Reference specification:**
+
+```cpp
+/**
+    Allocates aligned storage through the given allocator.
+    @arg
+    - `a`: the allocator.
+    - `size`: the requested storage size [B].
+    - `align`: the required alignment [B].
+    - `flags`: the allocation options.
+    @ret
+    - `ptr, none` if the allocation succeeds.
+    - `null, err` if the allocation fails.
+**/
+```
 
 Function tags: `@par` for template parameter meaning, `@arg` for non-obvious runtime
 parameters, `@req` for unchecked runtime caller obligations, `@ret` for useful non-void

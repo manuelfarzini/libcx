@@ -21,21 +21,25 @@ inline namespace arr {
 onedef cons isize DYNAMIC_ARRAY_MIN_CAP = 16;
 
 /**
-    Explicitly allocated, resizable contiguous storage for passive values.
+    A dynamically allocated array of passive values.
     @par
-    - `E`: element type.
-    - `S`: length and capacity type.
+    - `E`: the element type.
+    - `S`: the type used for the array length and capacity.
     @rep
-    - `buf`: allocated element storage.
-    - `len`: number of live elements.
-    - `cap`: allocated element capacity.
-    - `alc`: allocator responsible for `buf`.
+    - `buf`: the allocated element storage.
+    - `len`: the number of live elements.
+    - `cap`: the allocated element capacity.
+    - `alc`: the allocator that owns `buf`.
     @inv
-    - `0 <= len <= cap`; null storage has zero length and capacity.
+    - `0 <= len <= cap`.
+    - Null storage has zero length and capacity.
+    - Non-null storage has at least `DYNAMIC_ARRAY_MIN_CAP` elements.
+    - Non-null storage is aligned for `E`.
     @inf
-    - Storage is released only by explicit `free`; growing may invalidate pointers and slices.
+    - Storage is released only by calling `free`.
+    - Growing the array may invalidate pointers and slices into its storage.
 **/
-template<PassiveValue E, typename S = isize>
+template<PassiveType E, typename S = isize>
 struct DynamicArray
 {
     CX_DEFINE_MEMBER_TYPES(E, S);
@@ -61,7 +65,15 @@ template<typename E, typename... Es> DynamicArray(E, Es...) -> DynamicArray<enab
 CX_CONCEPT_GEN_TEMPL(DynamicArray, is_array, SomeDynamicArray, VA_(typename E, typename S),
                      VA_(E, S));
 
-/** Equality operator. **/
+/**
+    Compares two arrays for element-wise equality.
+    @arg
+    - `a`: the first array.
+    - `b`: the second array.
+    @ret
+    - `true` if both arrays have equal lengths and corresponding elements compare equal.
+    - `false` otherwise.
+**/
 cons fn operator==(SomeDynamicArray auto const& a, SomeDynamicArray auto const& b) noexce -> b32
 {
     if (readptr(&a) == readptr(&b)) {
@@ -85,7 +97,16 @@ cons fn operator!=(SomeDynamicArray auto const& a, SomeDynamicArray auto const& 
     return !(a == b);
 }
 
-/** Comparison operator. **/
+/**
+    Compares two arrays lexicographically.
+    @arg
+    - `a`: the first array.
+    - `b`: the second array.
+    @ret
+    - A negative value if `a` precedes `b`.
+    - Zero if the arrays are equal.
+    - A positive value if `a` follows `b`.
+**/
 cons fn operator<=>(SomeDynamicArray auto const& a, SomeDynamicArray auto const& b) noexce -> i8
 {
     if (a.len < b.len) {
@@ -128,18 +149,25 @@ inln priv cons fn rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
 }
 
 /**
-    Allocates raw storage for at least `cap` elements without constructing them.
+    Allocates storage for at least `cap` elements without initializing the elements.
+    @par
+    - `E`: the passive element type.
+    - `S`: the array length and capacity type.
     @arg
-    - `cap`: requested element capacity; values below the minimum are raised to 16.
-    - `alc`: allocator that owns the returned storage.
+    - `cap`: the requested element capacity.
+    - `alc`: the allocator that owns the array storage.
+    - `flags`: the allocation options.
     @req
     - `cap` is nonnegative, its byte size is representable by `isize`, and the capacity
       is representable by `S`.
     @ret
-    - The initialized empty array and `none`, `Err_InvalidArg` for negative `cap`, or the
-      allocator's recoverable error.
+    - The allocated empty array and `none` if allocation succeeds.
+    - An empty array and `Err_InvalidArg` if `cap` is negative.
+    - An empty array and the allocator error if allocation fails.
+    @inf
+    - Capacities below `DYNAMIC_ARRAY_MIN_CAP` are raised to that minimum.
 **/
-template<PassiveValue E, typename S = isize>
+template<PassiveType E, typename S = isize>
 cons fn make(
     isize      cap,
     Allocator  alc    = heap_allocator(),
@@ -162,12 +190,25 @@ cons fn make(
     return {arr, none};
 }
 
-/** Creates an allocated array containing copies of the supplied values. **/
+/**
+    Creates an allocated array containing copies of the supplied values.
+    @par
+    - `S`: the array length and capacity type.
+    - `E`: the type of the supplied values.
+    - `Es`: the types of any additional supplied values.
+    @arg
+    - `a`: the allocator that owns the array storage.
+    - `e`: the first value.
+    - `es`: the remaining values.
+    @ret
+    - The populated array and `none` if allocation succeeds.
+    - An empty array and the allocator error if allocation fails.
+**/
 template<typename S = isize, typename E, typename... Es>
 cons fn dynamic_array(
     Allocator a, E&& e, Es&&... es
 ) noexce -> Res<DynamicArray<PlainT<E>, S>, ErrorCode>
-    with (PassiveValue<PlainT<E>, PlainT<Es>...> && (same_as<PlainT<E>, PlainT<Es>> && ...))
+    with (PassiveType<PlainT<E>, PlainT<Es>...> && (same_as<PlainT<E>, PlainT<Es>> && ...))
 {
     using Elem = PlainT<E>;
 
@@ -186,18 +227,25 @@ cons fn dynamic_array(
 template<typename S = isize, typename E, typename... Es>
 inln cons fn dynamic_array(E&& e, Es&&... es) noexce -> Res<DynamicArray<PlainT<E>, S>, ErrorCode>
     with (not same_as<PlainT<E>, Allocator> &&
-          PassiveValue<PlainT<E>, PlainT<Es>...> &&
+          PassiveType<PlainT<E>, PlainT<Es>...> &&
           (same_as<PlainT<E>, PlainT<Es>> && ...))
 {
     return dynamic_array<S>(heap_allocator(), forward<E>(e), forward<Es>(es)...);
 }
 
 /**
-    Grows storage to at least `new_cap` without changing the array length.
+    Grows the array storage to at least `new_cap` without changing its length.
+    @arg
+    - `arr`: the array to grow.
+    - `new_cap`: the requested element capacity.
     @req
-    - `new_cap` and its byte size are representable by the array size type and `isize`.
+    - `new_cap` is representable by the array size type.
+    - The storage size for `new_cap` elements is representable by `isize`.
     @ret
-    - `none`, or the allocator error; a recoverable failure preserves the array state.
+    - `none` if the requested capacity is available.
+    - The allocator error if storage cannot be grown.
+    @inf
+    - On allocation failure, the array retains its original storage and metadata.
 **/
 template<SomeDynamicArray Arr>
 cons fn reserve(Arr& arr, SizeIn<Arr> new_cap) noexce -> ErrorCode
@@ -236,14 +284,23 @@ cons fn reserve(Arr& arr, SizeIn<Arr> new_cap) noexce -> ErrorCode
 }
 
 /**
-    Sets the logical length and value-initializes any newly exposed elements.
+    Sets the logical length and zeroes the bytes of newly exposed elements.
+    @arg
+    - `arr`: the array to resize.
+    - `new_len`: the requested logical length.
+    - `flags`: whether newly exposed elements are zeroed.
     @ret
-    - `Err_InvalidArg` for a negative length, or the allocator error if growth fails.
+    - `none` if the length is changed.
+    - `Err_InvalidArg` if `new_len` is negative.
+    - The allocator error if growing storage fails.
+    - The error returned by `mem_zero` if zeroing fails.
     @inf
-    - Shrinking changes only the logical length and does not release storage.
+    - Shrinking changes the logical length without releasing storage.
+    - `AllocFlag_None` leaves newly exposed element bytes unchanged.
+    - Zero bytes do not necessarily represent a valid value of the element type.
 **/
 template<SomeDynamicArray Arr>
-cons fn resize(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
+cons fn resize(Arr& arr, SizeIn<Arr> new_len, AllocFlag flags = AllocFlag_Zero) noexce -> ErrorCode
 {
     using Elem = ElemIn<Arr>;
 
@@ -254,7 +311,11 @@ cons fn resize(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
         auto err = reserve(arr, new_len) or_return err;
     }
     if (new_len > arr.len) {
-        init_value<Elem>(arr.buf + arr.len, new_len - arr.len);
+        if (flags & AllocFlag_Zero) {
+            auto err = init_zero<Elem>(arr.buf + arr.len, new_len - arr.len) or_return err;
+        } else {
+            init_uninit<Elem>(arr.buf + arr.len, new_len - arr.len);
+        }
     }
 
     arr.len = new_len;
@@ -264,9 +325,13 @@ cons fn resize(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
 
 /**
     Reduces capacity to the live length, subject to the minimum capacity of 16.
+    @arg
+    - `arr`: the array to shrink.
     @ret
-    - `none`, or the allocator error; a recoverable failure preserves the array state.
+    - `none` if the capacity is reduced or no change is needed.
+    - The allocator error if shrinking fails.
     @inf
+    - The minimum capacity is `DYNAMIC_ARRAY_MIN_CAP`.
     - Some allocators cannot reclaim or move storage when shrinking.
 **/
 template<SomeDynamicArray Arr>
@@ -292,9 +357,14 @@ cons fn shrink(Arr& arr) noexce -> ErrorCode
 }
 
 /**
-    Explicitly releases array storage.
+    Releases the array storage through its allocator and resets the array metadata.
+    @arg
+    - `arr`: the array to release.
     @ret
-    - `none`, or the allocator error; a recoverable failure preserves ownership and metadata.
+    - `none` if the storage is released or the array is already empty.
+    - The allocator error if release fails.
+    @inf
+    - If release fails, the array retains its storage and metadata.
 **/
 template<SomeDynamicArray Arr>
 cons fn free(Arr& arr) noexce -> ErrorCode
@@ -318,7 +388,15 @@ cons fn free(Arr& arr) noexce -> ErrorCode
 }
 
 // XXX:(manu) Forwarding, do I want to do that?
-/** Appends one value, growing storage as needed. **/
+/**
+    Appends one value to the array and grows storage when needed.
+    @arg
+    - `arr`: the array to modify.
+    - `elm`: the value to append.
+    @ret
+    - `none` if the value is appended.
+    - The allocator error if the required growth fails.
+**/
 cons fn push_tail(SomeDynamicArray auto& arr, auto&& elm) noexce -> ErrorCode
     with same_or_cvref<elem_in(arr), declt(elm)>
 {
@@ -335,8 +413,16 @@ cons fn push_tail(SomeDynamicArray auto& arr, auto&& elm) noexce -> ErrorCode
 }
 
 // Now always returns a copy
-/** Removes and returns the last value, or `Err_OpFail` when empty. **/
+/**
+    Removes and returns the last value.
+    @arg
+    - `arr`: the array to modify.
+    @ret
+    - The removed value and `none` if the array is nonempty.
+    - A value-initialized element and `Err_OpFail` if the array is empty.
+**/
 inln cons fn pop_back(SomeDynamicArray auto& arr) noexce -> Res<elem_in(arr), ErrorCode>
+    with ValueInitble<elem_in(arr)>
 {
     if (arr.len == 0) unlike {
         return {elem_in(arr){}, Err_OpFail};
@@ -345,7 +431,15 @@ inln cons fn pop_back(SomeDynamicArray auto& arr) noexce -> Res<elem_in(arr), Er
     return {arr.buf[arr.len], none};
 }
 
-/** Removes the first `off` elements while preserving the remaining order. **/
+/**
+    Removes the first `off` elements while preserving the order of the remaining elements.
+    @arg
+    - `arr`: the array to modify.
+    - `off`: the number of leading elements to remove.
+    @ret
+    - `none` if the elements are removed.
+    - `Err_InvalidArg` if `off` is outside `[0, arr.len]`.
+**/
 inln cons fn lshift(SomeDynamicArray auto& arr, size_in(arr) off) noexce -> ErrorCode
 {
     if (off < 0 || off > arr.len) unlike {
@@ -358,7 +452,15 @@ inln cons fn lshift(SomeDynamicArray auto& arr, size_in(arr) off) noexce -> Erro
     return none;
 }
 
-/** Moves all live elements right by `off` positions within existing capacity. **/
+/**
+    Moves the live elements right by `off` positions within the existing capacity.
+    @arg
+    - `arr`: the array to modify.
+    - `off`: the number of positions to move the elements.
+    @ret
+    - `none` if the elements are moved.
+    - `Err_InvalidArg` if the elements would exceed the capacity.
+**/
 inln cons fn rshift(SomeDynamicArray auto& arr, size_in(arr) off) noexce -> ErrorCode
 {
     if (off < 0 || off > arr.cap - arr.len) unlike {
@@ -396,18 +498,21 @@ inln cons fn rshift(Arr& arr, Size beg, Size end, Size off) noexce -> b32
 }
 
 /**
-    Finds the insertion point after the last element ordered before or equal to `key`.
-    With duplicates, the insertion point is after the existing equal range.
+    Finds the insertion position after the last element ordered before or equal to `key`.
+    @par
+    - `Arr`: the dynamic array type.
+    - `Key`: the lookup key type.
+    - `Cmp`: the ordering relation.
     @arg
-    - `arr`: the array to search
-    - `key`: the key to compare against
-    - `cmp`: the ordering proposition
+    - `arr`: the sorted array to search.
+    - `key`: the value to compare against.
+    - `cmp`: the ordering relation used by the search.
     @ret
-    - the encoded insertion point `-i - 1`, where `i` is after the last matching key
+    - The encoded insertion position `-i - 1` where `i` follows the last matching value.
     @req
-    - `arr` is ordered according to `cmp`
+    - `arr` is ordered according to `cmp`.
     @inf
-    - This overload is for large keys, passed by reference.
+    - This overload accepts keys larger than 16 bytes by reference.
 **/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 inln cons fn find_last(Arr const& arr, Key const& key, Cmp cmp = lne) noexce -> isize
@@ -428,18 +533,22 @@ inln cons fn find_last(Arr const& arr, Key const& key, Cmp cmp = lne) noexce -> 
 }
 
 /**
-    Finds the insertion point after the last element ordered before or equal to `key`.
-    With duplicates, the insertion point is after the existing equal range.
+    Finds the insertion position after the last element ordered before or equal to `key`.
+    @par
+    - `Arr`: the dynamic array type.
+    - `Key`: the lookup key type.
+    - `Cmp`: the ordering relation.
     @arg
-    - `arr`: the array to search
-    - `key`: the key to compare against
-    - `cmp`: the ordering proposition
+    - `arr`: the sorted array to search.
+    - `key`: the value to compare against.
+    - `cmp`: the ordering relation used by the search.
     @ret
-    - the encoded insertion point `-i - 1`, where `i` is after the last matching key
+    - The index of the first equal element if one is found.
+    - The encoded insertion position `-i - 1` otherwise.
     @req
-    - `arr` is ordered according to `cmp`
+    - `arr` is ordered according to `cmp`.
     @inf
-    - This overload is for small keys, passed by value.
+    - This overload accepts keys of at most 16 bytes by value.
 **/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 inln cons fn find_last(Arr const& arr, Key key, Cmp cmp = lne) noexce -> isize
@@ -459,6 +568,24 @@ inln cons fn find_last(Arr const& arr, Key key, Cmp cmp = lne) noexce -> isize
     return -i - 1;
 }
 
+/**
+    Finds the first element ordered equal to or after `key`.
+    @par
+    - `Arr`: the dynamic array type.
+    - `Key`: the lookup key type.
+    - `Cmp`: the ordering relation.
+    @arg
+    - `arr`: the sorted array to search.
+    - `key`: the value to compare against.
+    - `cmp`: the ordering relation used by the search.
+    @ret
+    - The index of the first equal element if one is found.
+    - The encoded insertion position `-i - 1` otherwise.
+    @req
+    - `arr` is ordered according to `cmp`.
+    @inf
+    - This overload accepts keys of at most 16 bytes by value.
+**/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 inln cons fn find_first(Arr const& arr, Key const& key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) > 16)
@@ -480,6 +607,24 @@ inln cons fn find_first(Arr const& arr, Key const& key, Cmp cmp = lne) noexce ->
     return -i - 1;
 }
 
+/**
+    Finds the first element ordered equal to or after `key`.
+    @par
+    - `Arr`: the dynamic array type.
+    - `Key`: the lookup key type.
+    - `Cmp`: the ordering relation.
+    @arg
+    - `arr`: the sorted array to search.
+    - `key`: the value to compare against.
+    - `cmp`: the ordering relation used by the search.
+    @ret
+    - The index of the first equal element if one is found.
+    - The encoded insertion position `-i - 1` otherwise.
+    @req
+    - `arr` is ordered according to `cmp`.
+    @inf
+    - This overload accepts keys of at most 16 bytes by value.
+**/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 inln cons fn find_first(Arr const& arr, Key key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) <= 16)
@@ -501,7 +646,22 @@ inln cons fn find_first(Arr const& arr, Key key, Cmp cmp = lne) noexce -> isize
     return -i - 1;
 }
 
-/** Inserts `key` into an ordered array and returns its insertion index, or `-1` on failure. **/
+/**
+    Inserts `key` into an ordered array.
+    @par
+    - `Arr`: the dynamic array type.
+    - `Key`: the key type.
+    - `Cmp`: the ordering relation.
+    @arg
+    - `arr`: the sorted array to modify.
+    - `key`: the value to insert.
+    - `cmp`: the ordering relation used to find the insertion position.
+    @ret
+    - The insertion index if insertion succeeds.
+    - `-1` if the array is full and cannot grow.
+    @req
+    - `arr` is ordered according to `cmp`.
+**/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 cons fn insert(Arr& arr, Key const& key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) > 16)
@@ -519,6 +679,24 @@ cons fn insert(Arr& arr, Key const& key, Cmp cmp = lne) noexce -> isize
     return i;
 }
 
+/**
+    Inserts `key` into an ordered array.
+    @par
+    - `Arr`: the dynamic array type.
+    - `Key`: the key type.
+    - `Cmp`: the ordering relation.
+    @arg
+    - `arr`: the sorted array to modify.
+    - `key`: the value to insert.
+    - `cmp`: the ordering relation used to find the insertion position.
+    @ret
+    - The insertion index if insertion succeeds.
+    - `-1` if the array cannot grow.
+    @req
+    - `arr` is ordered according to `cmp`.
+    @inf
+    - This overload accepts keys of at most 16 bytes by value.
+**/
 template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 cons fn insert(Arr& arr, Key key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) <= 16)
@@ -578,16 +756,27 @@ inln fn copy(Arr& arr, Slice<E> src) noexce -> isize with same_as<ElemIn<Arr> co
 }
 
 /**
-    Inserts existing elements at `index`, preserving order and supporting self-insertion.
+    Inserts `count` elements at `index` and preserves their order.
+    @par
+    - `Arr`: the dynamic array type.
+    @arg
+    - `arr`: the array to modify.
+    - `index`: the insertion position.
+    - `src`: the first source element.
+    - `count`: the number of source elements.
     @req
-    - `index` is in `[0, arr.len]`; `count` is nonnegative and representable in the array size type.
-    - For positive `count`, an external, non-null `src` provides that many live,
-      aligned, accessible elements.
+    - `index` is in `[0, arr.len]`.
+    - `count` is nonnegative and representable by the array size type.
+    - For positive `count`, `src` points to that many live and accessible elements.
     @ret
-    - A null source with positive `count` returns `Err_NullPtr`.
-    - Allocation failure leaves the array unchanged; allocator errors are propagated.
+    - `none` if insertion succeeds.
+    - `Err_NullPtr` if `src` is null and `count` is positive.
+    - `Err_InvalidArg` if an internal source range is invalid.
+    - The allocator error if growing the array fails.
     @inf
+    - `src` may refer to a live range within `arr`.
     - Successful growth can invalidate pointers and slices into `arr`.
+    - Failure leaves the array unchanged.
 **/
 template<SomeDynamicArray Arr>
 fn insert_at(Arr& arr, isize index, ElemIn<Arr> const* src, isize count) noexce -> ErrorCode

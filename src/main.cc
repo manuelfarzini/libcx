@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 
-#include "libcx/conf/macro.hh"
+#include "libcx/conf.hh"
 #include "libcx/math/math.hh"
 
 fn test_dummy() -> void

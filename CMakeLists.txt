@@ -36,7 +36,7 @@ endfunction()
 cmake_minimum_required(VERSION 4.2.1)
 set(CMAKE_CXX_COMPILER "/opt/homebrew/opt/llvm/bin/clang++" CACHE FILEPATH "")
 project(libcx)
-enable_testing()
+include(CTest)
 
 ### C++ standard
 set(CMAKE_CXX_STANDARD 26)
@@ -70,21 +70,6 @@ else()
   list(APPEND CFLAGS /W4 /permissive-)
 endif()
 
-### Add fmt
-set(_fmt_prefix "")
-list(APPEND _fmt_prefix "/opt/homebrew")
-list(APPEND _fmt_prefix "/usr/local")
-list(APPEND _fmt_prefix "/usr")
-find_package(fmt CONFIG QUIET
-  HINTS ${_fmt_prefix}
-  PATH_SUFFIXES
-    lib/cmake/fmt
-    lib64/cmake/fmt
-)
-if(NOT fmt_FOUND)
-  find_package(fmt CONFIG REQUIRED)
-endif()
-
 ### Define source files
 file(GLOB CXX_SOURCES "src/*.cpp" "src/*.cc")
 
@@ -97,9 +82,6 @@ target_include_directories(${PROJECT_NAME} PRIVATE extern)
 target_include_directories(${PROJECT_NAME} PRIVATE /opt/homebrew/include)
 target_include_directories(${PROJECT_NAME} PRIVATE /Users/manuelfarzini/Personal/dev/opt)
 
-### Link libraries
-target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt)
-
 ### Apply cflags to target
 target_compile_options(${PROJECT_NAME} PRIVATE ${CFLAGS})
 target_compile_options(${PROJECT_NAME} PRIVATE
@@ -110,49 +92,29 @@ target_compile_options(${PROJECT_NAME} PRIVATE
 ### Apply LLVM libc++ config (macOS+Clang)
 use_llvm_libcxx(${PROJECT_NAME})
 
-
 #-- TESTS --#
 
-### Catch main library: custom main + Catch sources
-add_library(catch_main_lib STATIC
-  ${PROJECT_SOURCE_DIR}/test/catch/catch_main.cc
-  ${PROJECT_SOURCE_DIR}/test/catch/catch_amalgamated.cc
-)
+if(BUILD_TESTING)
+  add_custom_target(tests)
 
-### Common includes for all tests
-target_include_directories(catch_main_lib PUBLIC
-  ${PROJECT_SOURCE_DIR}/test
-  ${PROJECT_SOURCE_DIR}/test/catch
-  include
-  extern
-)
+  function(libcx_add_test name source)
+    add_executable(${name} ${source})
+    target_include_directories(${name} PRIVATE include)
+    if(MSVC)
+      target_compile_options(${name} PRIVATE /W4 /permissive- /GR-)
+    else()
+      target_compile_options(${name} PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
+    endif()
+    use_llvm_libcxx(${name})
+    add_dependencies(tests ${name})
+    add_test(NAME ${name} COMMAND ${name})
+  endfunction()
 
-### Common compile flags for all tests
-target_compile_options(catch_main_lib PUBLIC
-  ${CFLAGS}
-  $<$<CONFIG:Debug>:${CFLAGS_DEBUG}>
-  $<$<CONFIG:Release>:${CFLAGS_RELEASE}>
-  -Wno-unused
-  -Wno-unused-parameter
-)
-
-# Apply LLVM libc++ config to the test support library
-use_llvm_libcxx(catch_main_lib)
-
-### Collect test sources
-file(GLOB TEST_SOURCES "${PROJECT_SOURCE_DIR}/test/test_*.cc")
-
-### Dummy target for all tests
-add_custom_target(tests)
-
-foreach(TEST_SRC ${TEST_SOURCES})
-  get_filename_component(TEST_NAME ${TEST_SRC} NAME_WE)
-  add_executable(${TEST_NAME} ${TEST_SRC})
-  target_link_libraries(${TEST_NAME} PRIVATE fmt::fmt catch_main_lib)
-  use_llvm_libcxx(${TEST_NAME})
-  add_dependencies(tests ${TEST_NAME})
-  add_test(NAME ${TEST_NAME}
-    COMMAND ${TEST_NAME} --reporter console --success --colour-mode ansi
+  libcx_add_test(test_memory test/test_memory.cc)
+  libcx_add_test(test_dynamic_array test/test_dynamic_array.cc)
+  libcx_add_test(test_array_local include/libcx/arr/test_array.cc)
+  target_compile_definitions(test_array_local PRIVATE
+    CX_TEST_DYNAMIC_ARRAY CX_TEST_INLINE_ARRAY CX_TEST_STATIC_ARRAY
+    CX_TEST_SLICE CX_TEST_MULTI_ARRAY
   )
-
-endforeach()
+endif()

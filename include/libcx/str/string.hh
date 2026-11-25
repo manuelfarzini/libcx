@@ -6,7 +6,15 @@
 namespace cx {
 inline namespace str {
 
-///
+/**
+    Computes the compile-time suffix length of a zero string path.
+    @par
+    - `Z`: the source zero string.
+    @ret
+    - The number of characters from the fourth slash found from the end through
+      the terminator.
+    - `Z.len` if fewer than four slashes are present.
+**/
 template<ZeroString Z>
 comp fn priv__zs_short_fpath_len() noexce -> usize
 {
@@ -24,7 +32,17 @@ comp fn priv__zs_short_fpath_len() noexce -> usize
     return N;
 }
 
-///
+/**
+    Creates a zero string containing a shortened path suffix.
+    @par
+    - `Z`: the source path.
+    - `M`: the result size including the terminator.
+    @ret
+    - A zero string containing the selected path suffix.
+    @inf
+    - The suffix begins at the fourth slash from the end when that slash exists.
+    - Otherwise the full source string is retained.
+**/
 template<ZeroString Z, usize M = priv__zs_short_fpath_len<Z>()>
 comp fn zs_short_fpath() noexce -> ZeroString<M> with (M <= Z.len)
 {

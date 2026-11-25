@@ -125,11 +125,10 @@ onedef cons fn gb__mem_set(mutaptr data, u8 v, usize n) -> ErrorCode {
     return none;
 }
 
-onedef cons fn odin__mem_zero_condition(
+cons fn odin__mem_zero_condition(
     mutaptr  data,
     isize    size
-) -> void // NOTE:(manu) // odin like version // it's slower compared to the gb.h memset inspired one
-{
+) -> void // NOTE:(manu) // odin like version // it's slower compared to the gb.h memset inspired one {
     if (data == null || size <= 0) {
         return;
     }

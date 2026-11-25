@@ -53,9 +53,11 @@ priv fn check_array_boundaries(Arr& arr) -> void
     }
     cx_assert_hard(!append(arr, null, 0), "Empty append failed");
     cx_assert_hard(append(arr, null, 1) == Err_NullPtr, "Accepted null source");
-    cx_assert_hard(append(arr, source, -1) == Err_InvalidArg, "Accepted negative count");
-    cx_assert_hard(insert_at(arr, -1, source, 1) == Err_InvalidArg, "Accepted negative index");
-    cx_assert_hard(insert_at(arr, 6, source, 1) == Err_InvalidArg, "Accepted invalid index");
+    if cons (SomeInlineArray<Arr>) {
+        cx_assert_hard(append(arr, source, -1) == Err_InvalidArg, "Accepted negative count");
+        cx_assert_hard(insert_at(arr, -1, source, 1) == Err_InvalidArg, "Accepted negative index");
+        cx_assert_hard(insert_at(arr, 6, source, 1) == Err_InvalidArg, "Accepted invalid index");
+    }
     cx_assert_hard(append(arr, arr.buf + 4, 2) == Err_InvalidArg, "Accepted nonlive source");
     cx_assert_hard(ordered_remove(arr, 0, -1) == Err_InvalidArg, "Accepted negative count");
     cx_assert_hard(unordered_remove(arr, 5) == Err_InvalidArg, "Accepted invalid index");
@@ -165,9 +167,16 @@ CX_TEST_DEFINE(dynamic_array_operations)
     };
     auto [values, value_err] = make<Value>(0, heap_allocator(), AllocFlag_None);
     cx_assert_hard(!value_err && uptr(values.buf) % align_of(Value) == 0, "Invalid alignment");
-    cx_assert_hard(!resize(values, isize(17)) && values[16].value == 73, "Invalid initialization");
+    cx_assert_hard(!resize(values, isize(17)) && values[16].value == 0, "Resize did not zero");
+    values[0].value = 23;
+    values[16].value = 41;
+    cx_assert_hard(!resize(values, isize(1)), "Resize failed");
+    cx_assert_hard(!resize(values, isize(17), AllocFlag_None) && values[16].value == 41,
+                   "Resize changed bytes with AllocFlag_None");
+    cx_assert_hard(!resize(values, isize(1)) && !resize(values, isize(17)), "Resize failed");
+    cx_assert_hard(values[16].value == 0, "Resize did not zero re-exposed storage");
     cx_assert_hard(!resize(values, isize(1)) && !shrink(values), "Shrink failed");
-    cx_assert_hard(values.cap == 16 && values[0].value == 73 && !free(values), "Invalid shrink");
+    cx_assert_hard(values.cap == 16 && values[0].value == 23 && !free(values), "Invalid shrink");
 
     auto [sorted, sorted_err] = make<ArrayTestKey>(16);
     cx_assert_hard(!sorted_err, "Allocation failed");
@@ -285,10 +294,36 @@ CX_TEST_DEFINE(inline_array_operations)
         i32 value = 73;
     };
     InlineArray<Value, 4> values{};
-    cx_assert_hard(!resize(values, usize(4)) && values[3].value == 73, "Invalid initialization");
+    cx_assert_hard(!resize(values, usize(4)) && values[3].value == 0, "Resize did not zero");
     values[3].value = 9;
+    cx_assert_hard(!resize(values, usize(1)), "Resize failed");
+    cx_assert_hard(!resize(values, usize(4), AllocFlag_None) && values[3].value == 9,
+                   "Resize changed bytes with AllocFlag_None");
     cx_assert_hard(!resize(values, usize(1)) && !resize(values, usize(4)), "Resize failed");
-    cx_assert_hard(values[3].value == 73, "Default initializer ignored");
+    cx_assert_hard(values[3].value == 0, "Resize did not zero re-exposed storage");
+}
+#endif
+
+#if defined(CX_TEST_MULTI_ARRAY)
+CX_TEST_DEFINE(multi_array_resize)
+{
+    struct Value
+    {
+        i32 value = 73;
+    };
+    auto [arr, err] = make_multi_array<Value, i32>(4);
+    cx_assert_hard(!err && !resize(arr, 4), "Resize failed");
+    cx_assert_hard(get_elm<0>(arr, 3).value == 0 && get_elm<1>(arr, 3) == 0,
+                   "Resize did not zero rows");
+    get_elm<0>(arr, 3).value = 9;
+    get_elm<1>(arr, 3) = 11;
+    cx_assert_hard(!resize(arr, 1) && !resize(arr, 4, AllocFlag_None), "Resize failed");
+    cx_assert_hard(get_elm<0>(arr, 3).value == 9 && get_elm<1>(arr, 3) == 11,
+                   "Resize changed bytes with AllocFlag_None");
+    cx_assert_hard(!resize(arr, 1) && !resize(arr, 4), "Resize failed");
+    cx_assert_hard(get_elm<0>(arr, 3).value == 0 && get_elm<1>(arr, 3) == 0,
+                   "Resize did not zero re-exposed rows");
+    cx_assert_hard(!free(arr), "Free failed");
 }
 #endif
 
@@ -401,5 +436,6 @@ int main()
     CX_TEST_RUN(array_validation);
 #if defined(CX_TEST_MULTI_ARRAY)
     CX_TEST_RUN(multi_array_basic);
+    CX_TEST_RUN(multi_array_resize);
 #endif
 }

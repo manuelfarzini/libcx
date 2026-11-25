@@ -14,16 +14,22 @@ namespace cx {
 inline namespace arr {
 
 /**
-    Heterogeneous structure-of-arrays storage with one shared logical length and capacity.
+    A heterogeneous array with separate rows and shared length and capacity.
     @par
-    - `Ts`: passive element types stored in separate rows.
+    - `Ts`: the passive element types stored in separate rows.
     @rep
-    - `ptrs`: row pointers into the shared allocation.
-    - `len`: number of live values in every row.
-    - `cap`: allocated capacity per row.
-    - `alc`: allocator that owns the shared allocation.
+    - `ptrs`: the row pointers into the shared allocation.
+    - `len`: the number of live values in each row.
+    - `cap`: the allocated capacity of each row.
+    - `alc`: the allocator that owns the shared allocation.
+    @inv
+    - `0 <= len <= cap`.
+    - A zero capacity has null row pointers.
+    @inf
+    - The rows share one allocation and each row stores values of one type.
+    - The shared allocation is released only by calling `free`.
 **/
-template<PlainPassiveValue... Ts> with (sizeof...(Ts) > 1)
+template<PlainPassiveType... Ts> with (sizeof...(Ts) > 1)
 struct MultiArray
 {
     using Types = TypeSeq<Ts...>;
@@ -36,9 +42,9 @@ struct MultiArray
     Allocator  alc;
 };
 
-CX_CONCEPT_GEN_TEMPL(MultiArray, is_multi_array, SomeMultiArray, PlainPassiveValue... Ts, Ts...);
+CX_CONCEPT_GEN_TEMPL(MultiArray, is_multi_array, SomeMultiArray, PlainPassiveType... Ts, Ts...);
 
-template<PlainPassiveValue... Ts>
+template<PlainPassiveType... Ts>
 inln priv fn rep_ok(MultiArray<Ts...> const& arr) noexce -> b32
 {
     if (arr.len < 0 || arr.cap < 0 || arr.len > arr.cap) {
@@ -60,8 +66,22 @@ inln priv fn rep_ok(MultiArray<Ts...> const& arr) noexce -> b32
     }(index_seq<sizeof...(Ts)>{});
 }
 
-/** Allocates row storage; a zero capacity produces an empty, unallocated array. **/
-template<PlainPassiveValue... Ts>
+/**
+    Allocates shared storage for the rows of a multi-array.
+    @par
+    - `Ts`: the passive element types of the rows.
+    @arg
+    - `cap`: the requested capacity per row.
+    - `alc`: the allocator that owns the shared storage.
+    - `flags`: the allocation options.
+    @ret
+    - The array handle and `none` if allocation succeeds.
+    - An empty array and `Err_InvalidArg` if `cap` is negative.
+    - An empty array and the allocator error if allocation fails.
+    @inf
+    - A zero capacity produces an empty array without allocating storage.
+**/
+template<PlainPassiveType... Ts>
 inln fn make_multi_array(
     isize      cap,
     Allocator  alc    = heap_allocator(),
@@ -80,8 +100,20 @@ inln fn make_multi_array(
     return {arr, none};
 }
 
-/** Grows all rows to at least `new_cap` without changing the logical length. **/
-template<PlainPassiveValue... Ts>
+/**
+    Grows every row to at least `new_cap` without changing the logical length.
+    @arg
+    - `arr`: the multi-array to grow.
+    - `new_cap`: the requested capacity per row.
+    @req
+    - `new_cap` is nonnegative.
+    @ret
+    - `none` if the capacity is available.
+    - The allocator error if growth fails.
+    @inf
+    - On failure, the array retains its original storage and metadata.
+**/
+template<PlainPassiveType... Ts>
 fn reserve(MultiArray<Ts...>& arr, isize new_cap) noexce -> ErrorCode
 {
     cx_assert(new_cap >= 0);
@@ -96,24 +128,56 @@ fn reserve(MultiArray<Ts...>& arr, isize new_cap) noexce -> ErrorCode
     return none;
 }
 
-/** Sets all row lengths together and value-initializes newly exposed elements. **/
-template<PlainPassiveValue... Ts>
-fn resize(MultiArray<Ts...>& arr, isize new_len) noexce -> ErrorCode
+/**
+    Sets the shared logical length and zeroes newly exposed element bytes by default.
+    @arg
+    - `arr`: the multi-array to resize.
+    - `new_len`: the requested logical length.
+    - `flags`: whether newly exposed elements are zeroed.
+    @ret
+    - `none` if the length is changed.
+    - `Err_InvalidArg` if `new_len` is negative.
+    - The allocator error if storage growth fails.
+    - The error returned by `mem_zero` if zeroing fails.
+    @inf
+    - `AllocFlag_None` leaves newly exposed element bytes unchanged.
+    - Zero bytes do not necessarily represent a valid value of each element type.
+**/
+template<PlainPassiveType... Ts>
+fn resize(
+    MultiArray<Ts...>& arr,
+    isize              new_len,
+    AllocFlag          flags  = AllocFlag_Zero
+) noexce -> ErrorCode
 {
     if (new_len < 0) {
         return Err_InvalidArg;
     }
     auto err = reserve(arr, new_len) or_return err;
     if (new_len > arr.len) {
-        multi_init_value<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len);
+        if (flags & AllocFlag_Zero) {
+            err = multi_init_zero<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len)
+                or_return err;
+        } else {
+            multi_init_uninit<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len);
+        }
     }
     arr.len = new_len;
     cx_assert(rep_ok(arr));
     return none;
 }
 
-/** Shrinks every row to the logical length; allocator limitations are propagated. **/
-template<PlainPassiveValue... Ts>
+/**
+    Reduces every row capacity to the shared logical length.
+    @arg
+    - `arr`: the multi-array to shrink.
+    @ret
+    - `none` if shrinking succeeds or no change is needed.
+    - The allocator error if the storage cannot be released or resized.
+    @inf
+    - If the logical length is zero, the shared allocation is released.
+**/
+template<PlainPassiveType... Ts>
 fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
 {
     if (arr.len == arr.cap) {
@@ -133,8 +197,17 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
     return none;
 }
 
-/** Explicitly releases the shared allocation and clears the array metadata. **/
-template<PlainPassiveValue... Ts>
+/**
+    Releases the shared allocation and clears the array metadata.
+    @arg
+    - `arr`: the multi-array to release.
+    @ret
+    - `none` if release succeeds or the array has no allocation.
+    - The allocator error if release fails.
+    @inf
+    - On failure, the array retains its storage and metadata.
+**/
+template<PlainPassiveType... Ts>
 fn free(MultiArray<Ts...>& arr) noexce -> ErrorCode
 {
     if (get<0>(arr.ptrs) != null) {
@@ -147,22 +220,49 @@ fn free(MultiArray<Ts...>& arr) noexce -> ErrorCode
     return none;
 }
 
-/** Returns the pointer to row `Row`. **/
-template<isize Row, PlainPassiveValue... Ts>
+/**
+    Returns a mutable pointer to row `Row`.
+    @par
+    - `Row`: the compile-time row index.
+    @arg
+    - `arr`: the multi-array containing the row.
+    @ret
+    - A pointer to the first element in the selected row.
+**/
+template<isize Row, PlainPassiveType... Ts>
 inln fn get_row(MultiArray<Ts...>& arr) noexce -> auto* with (Row >= 0 && Row < sizeof...(Ts))
 {
     return get<Row>(arr.ptrs);
 }
 
-/** Returns a read-only pointer to row `Row`. **/
-template<isize Row, PlainPassiveValue... Ts>
+/**
+    Returns a read-only pointer to row `Row`.
+    @par
+    - `Row`: the compile-time row index.
+    @arg
+    - `arr`: the multi-array containing the row.
+    @ret
+    - A pointer to the first element in the selected row.
+**/
+template<isize Row, PlainPassiveType... Ts>
 inln fn get_row(MultiArray<Ts...> const& arr) noexce -> auto const*
     with (Row >= 0 && Row < sizeof...(Ts))
 {
     return get<Row>(arr.ptrs);
 }
 
-/** Returns a reference to row `Row` at column `col`. **/
+/**
+    Returns a mutable reference to an element in row `Row`.
+    @par
+    - `Row`: the compile-time row index.
+    @arg
+    - `arr`: the multi-array containing the element.
+    - `col`: the element index within the row.
+    @ret
+    - A mutable reference to the selected element.
+    @req
+    - `col` is in `[0, arr.len)`.
+**/
 template<isize Row, SomeMultiArray Arr>
 inln fn get_elm(Arr& arr, isize col) noexce -> auto&
 {
@@ -170,7 +270,18 @@ inln fn get_elm(Arr& arr, isize col) noexce -> auto&
     return get_row<Row>(arr)[col];
 }
 
-/** Returns a const reference to row `Row` at column `col`. **/
+/**
+    Returns a read-only reference to an element in row `Row`.
+    @par
+    - `Row`: the compile-time row index.
+    @arg
+    - `arr`: the multi-array containing the element.
+    - `col`: the element index within the row.
+    @ret
+    - A read-only reference to the selected element.
+    @req
+    - `col` is in `[0, arr.len)`.
+**/
 template<isize Row, SomeMultiArray Arr>
 inln fn get_elm(Arr const& arr, isize col) noexce -> auto const&
 {
@@ -178,7 +289,18 @@ inln fn get_elm(Arr const& arr, isize col) noexce -> auto const&
     return get_row<Row>(arr)[col];
 }
 
-/** Returns a mutable element address for a runtime-selected row and column. **/
+/**
+    Returns the address of an element selected by runtime row and column indices.
+    @arg
+    - `arr`: the multi-array containing the element.
+    - `row`: the row index.
+    - `col`: the element index within the row.
+    @ret
+    - A mutable pointer to the selected element.
+    - `null` if `row` does not identify a row.
+    @req
+    - `col` is in `[0, arr.len)`.
+**/
 template<SomeMultiArray Arr>
 inln fn get_elm(Arr& arr, isize row, isize col) noexce -> mutaptr
 {
@@ -190,7 +312,18 @@ inln fn get_elm(Arr& arr, isize row, isize col) noexce -> mutaptr
     return ptr;
 }
 
-/** Returns a read-only element address for a runtime-selected row and column. **/
+/**
+    Returns a read-only address to an element selected by runtime indices.
+    @arg
+    - `arr`: the multi-array containing the element.
+    - `row`: the row index.
+    - `col`: the element index within the row.
+    @ret
+    - A read-only pointer to the selected element.
+    - `null` if `row` does not identify a row.
+    @req
+    - `col` is in `[0, arr.len)`.
+**/
 template<SomeMultiArray Arr>
 inln fn get_elm(Arr const& arr, isize row, isize col) noexce -> readptr
 {
@@ -202,7 +335,18 @@ inln fn get_elm(Arr const& arr, isize row, isize col) noexce -> readptr
     return ptr;
 }
 
-/** Appends one value to every row, growing the shared storage when required. **/
+/**
+    Appends one value to every row and grows shared storage when needed.
+    @par
+    - `Arr`: the multi-array type.
+    - `Ts`: the value types, one for each row.
+    @arg
+    - `arr`: the multi-array to modify.
+    - `values`: the values to append in row order.
+    @ret
+    - `none` if all values are appended.
+    - The allocator error if required growth fails.
+**/
 template<SomeMultiArray Arr, typename... Ts>
 fn append(Arr& arr, Ts&&... values) noexce -> ErrorCode with (sizeof...(Ts) == Arr::rows)
 {

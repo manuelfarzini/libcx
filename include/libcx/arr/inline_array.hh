@@ -10,32 +10,37 @@
 #include "libcx/uti/members.hh"
 #include "libcx/uti/compare.hh"
 #include "libcx/mem/common.hh"
+#include "libcx/mem/allocator.hh"
 #include "libcx/arr/slice.hh"
 
 namespace cx {
 inline namespace arr {
 
-/// Contiguous `buf`fer of `T` objects with a fixed `cap`acity `C`
-/// and a `len`gth indicating current active elements.
 /**
-    Fixed-capacity inline storage with a runtime number of live elements.
+    An inline array with fixed capacity and a runtime number of live elements.
     @par
-    - `Tp`: passive element type.
-    - `Cap`: positive element capacity.
-    - `Sz`: length type.
+    - `Tp`: the passive element type.
+    - `Cap`: the fixed element capacity.
+    - `Sz`: the type used for the live length.
+    @rep
+    - `buf`: the inline element storage.
+    - `len`: the number of live elements.
+    - `cap`: the fixed capacity.
     @inv
     - `0 <= len <= cap`.
+    @inf
+    - The element storage is part of the array object and is not separately allocated.
 **/
 template<typename Tp, usize Cap, typename Sz = usize>
 struct InlineArray
 {
     static_assert(Cap > 0, "Array capacity must be greater than zero");
-    static_assert(is_passive_value<Tp>, "Element type `T` must be passive");
+    static_assert(is_passive_type<Tp>, "Element type `T` must be passive");
     CX_DEFINE_MEMBER_TYPES(Tp, Sz);
     using Self = InlineArray<Elem, Cap, Size>;
 
     inline static cons Size  cap{Cap};
-    Elem                     buf[Cap]{};
+    Elem                     buf[Cap];
     Size                     len{};
 
     inln cons fn operator[](usize const i) noexce -> Elem& { return buf[i]; }
@@ -50,7 +55,15 @@ struct InlineArray
 CX_CONCEPT_GEN_TEMPL(InlineArray, is_inline_array, SomeInlineArray,
                      VA_(typename Tp, usize Cap, typename Sz), VA_(Tp, Cap, Sz));
 
-/// Equality operator.
+/**
+    Compares two inline arrays for element-wise equality.
+    @arg
+    - `a`: the first array.
+    - `b`: the second array.
+    @ret
+    - `true` if the arrays have equal lengths and corresponding elements compare equal.
+    - `false` otherwise.
+**/
 cons fn operator==(SomeInlineArray auto const& a, SomeInlineArray auto const& b) noexce -> b32
 {
     if (readptr(&a) == readptr(&b)) {
@@ -74,7 +87,16 @@ cons fn operator!=(SomeInlineArray auto const& a, SomeInlineArray auto const& b)
     return !(a == b);
 }
 
-/// Comparison operator.
+/**
+    Compares two inline arrays lexicographically.
+    @arg
+    - `a`: the first array.
+    - `b`: the second array.
+    @ret
+    - A negative value if `a` precedes `b`.
+    - Zero if the arrays are equal.
+    - A positive value if `a` follows `b`.
+**/
 cons fn operator<=>(SomeInlineArray auto const& a, SomeInlineArray auto const& b) noexce -> i8
 {
     if (a.len < b.len) {
@@ -96,30 +118,59 @@ cons fn operator<=>(SomeInlineArray auto const& a, SomeInlineArray auto const& b
 
 // Inline Array public API
 
-/** Constructs an inline array from the supplied values. **/
+/**
+    Constructs an inline array containing the supplied values.
+    @par
+    - `E`: the type of the supplied values.
+    - `Es`: the types of any additional supplied values.
+    @arg
+    - `value`: the first value.
+    - `values`: the remaining values.
+    @ret
+    - An inline array whose capacity and length equal the number of supplied values.
+**/
 template<typename E, typename... Es>
 cons fn inline_array(E&& value, Es&&... values) noexce -> InlineArray<PlainT<E>, 1 + sizeof...(Es)>
-    with (PassiveValue<PlainT<E>> && (same_as<PlainT<E>, PlainT<Es>> && ...))
+    with (PassiveType<PlainT<E>> && (same_as<PlainT<E>, PlainT<Es>> && ...))
 {
     return {{forward<E>(value), forward<Es>(values)...}, 1 + sizeof...(Es)};
 }
 
-/// Returns `true` if the array is empty.
-/** Returns whether `arr` contains no live elements. **/
+/**
+    Determines whether the array contains no live elements.
+    @arg
+    - `arr`: the array to inspect.
+    @ret
+    - `true` if `arr.len` is zero and `false` otherwise.
+**/
 cons fn is_empty(SomeInlineArray auto arr) noexce -> b32
 {
     return arr.len == 0;
 }
 
-/// Returns `true` if the array is full.
-/** Returns whether `arr` has reached its fixed capacity. **/
+/**
+    Determines whether the array has reached its fixed capacity.
+    @arg
+    - `arr`: the array to inspect.
+    @ret
+    - `true` if `arr.len` equals `arr.cap` and `false` otherwise.
+**/
 cons fn is_full(SomeInlineArray auto arr) noexce -> b32
 {
     return arr.len == arr.cap;
 }
 
-/// Shifts the `arr`'s elements to the right from `i` to `j` by `off` positions.
-/// Returns `true` if the shift was successful.
+/**
+    Moves the elements in `[i, j]` right by `off` positions.
+    @arg
+    - `arr`: the array to modify.
+    - `i`: the first element index.
+    - `j`: the last element index.
+    - `off`: the number of positions to move the range.
+    @ret
+    - `true` if the range is moved.
+    - `false` if the requested range cannot be moved.
+**/
 template<SomeInlineArray Arr, typename Size = SizeIn<Arr>>
 inln cons fn shift_right(Arr& arr, Size i, Size j, Size off) noexce -> b32
 {
@@ -134,8 +185,17 @@ inln cons fn shift_right(Arr& arr, Size i, Size j, Size off) noexce -> b32
     return true;
 }
 
-/// Shifts the `arr`'s elements to the left from `i` to `j` by `off` positions.
-/// Returns `true` if the shift was successful.
+/**
+    Moves the elements in `[i, j)` left by `off` positions.
+    @arg
+    - `arr`: the array to modify.
+    - `i`: the first element index.
+    - `j`: the end index of the range.
+    - `off`: the number of positions to move the range.
+    @ret
+    - `true` if the range is moved.
+    - `false` if the requested range cannot be moved.
+**/
 template<SomeInlineArray Arr, typename Size = SizeIn<Arr>>
 inln cons fn shift_left(Arr& arr, Size i, Size j, Size off) noexce -> b32
 {
@@ -148,7 +208,22 @@ inln cons fn shift_left(Arr& arr, Size i, Size j, Size off) noexce -> b32
     return true;
 }
 
-///
+/**
+    Appends `num` copies of a value to the array.
+    @par
+    - `Arr`: the inline array type.
+    - `Size`: the count type.
+    - `Args`: the supplied value types.
+    @arg
+    - `arr`: the array to modify.
+    - `num`: the number of copies to append.
+    - `args`: the arguments used to initialize the appended elements.
+    @ret
+    - `none` if the values are appended.
+    - `Err_InvalidArg` if `num` is negative or exceeds the remaining capacity.
+    @inf
+    - One value is initialized from `args` and copied into each appended element.
+**/
 template<SomeInlineArray Arr, typename Size = SizeIn<Arr>, typename... Args>
 cons fn push_back(Arr& arr, Size num, Args&&... args) noexce -> ErrorCode
     with (same_or_cvref<ElemIn<Arr>, Args> && ...)
@@ -164,7 +239,18 @@ cons fn push_back(Arr& arr, Size num, Args&&... args) noexce -> ErrorCode
     return none;
 }
 
-///
+/**
+    Appends values from an initializer list.
+    @par
+    - `Arr`: the inline array type.
+    - `Elm`: the initializer-list element type.
+    @arg
+    - `arr`: the array to modify.
+    - `lst`: the values to append.
+    @ret
+    - `true` if all values are appended.
+    - `false` if the list exceeds the remaining capacity.
+**/
 template<SomeInlineArray Arr, typename Elm = ElemIn<Arr>>
 fn push_back(Arr& arr, initls<Elm> lst) noexce -> b32
 {
@@ -179,7 +265,18 @@ fn push_back(Arr& arr, initls<Elm> lst) noexce -> b32
     return true;
 }
 
-///
+/**
+    Removes the last element and stores it in `res`.
+    @par
+    - `Arr`: the inline array type.
+    - `Elm`: the result element type.
+    @arg
+    - `arr`: the array to modify.
+    - `res`: the location for the removed value.
+    @ret
+    - `true` if an element is removed.
+    - `false` if the array is empty.
+**/
 template<SomeInlineArray Arr, typename Elm = ElemIn<Arr>>
 fn pop_back(Arr& arr, Elm& res) noexce -> b32
 {
@@ -191,6 +288,22 @@ fn pop_back(Arr& arr, Elm& res) noexce -> b32
     return true;
 }
 
+/**
+    Finds `elm` in an ordered array.
+    @par
+    - `Arr`: the inline array type.
+    - `Elm`: the lookup value type.
+    - `Cmp`: the ordering relation.
+    @arg
+    - `arr`: the ordered array to search.
+    - `elm`: the value to find.
+    - `cmp`: the ordering relation used by the search.
+    @ret
+    - The index of an equal element if found.
+    - The encoded insertion position `-i - 1` if no equal element exists.
+    @req
+    - `arr` is ordered according to `cmp`.
+**/
 template<SomeInlineArray Arr, typename Elm, OrderType Cmp = Lne>
 cons fn find(Arr& arr, Elm&& elm, Cmp cmp = lne) noexce -> isize
     with is_total_ordered<ElemIn<Arr>> && same_or_cvref<ElemIn<Arr>, Elm>
@@ -218,11 +331,22 @@ cons fn find(Arr& arr, Elm&& elm, Cmp cmp = lne) noexce -> isize
     return -i - 1;
 }
 
-/// Find operation with `key` whose type may differ from the `ElemType`
-/// in `arr` and using a custom comparator not provided by `cx::uti::`.
-/// Assumes the array is sorted in ascending order.
-/// Returns the insert position `-i - 1` if not found, otherwise `i`,
-/// where `i` is the index.
+/**
+    Finds `key` in an ascending array using a custom comparator.
+    @par
+    - `Arr`: the inline array type.
+    - `Key`: the lookup key type.
+    - `Cmp`: the comparator type.
+    @arg
+    - `arr`: the ordered array to search.
+    - `key`: the value to find.
+    - `cmp`: the comparator used to order elements and keys.
+    @ret
+    - The index of `key` if an equal element is found.
+    - The encoded insertion position `-i - 1` otherwise.
+    @req
+    - `arr` is sorted in ascending order according to `cmp`.
+**/
 // FIX:(manu) custom is_callable with parameters to add in the requires
 // is_callable<Cmp, ElemIn<Arr>, PlainT<Key>>
 template<SomeInlineArray Arr, typename Key, typename Cmp>
@@ -241,7 +365,22 @@ cons fn find(Arr& arr, Key&& key, Cmp cmp) noexce -> isize
     return -i - 1;
 }
 
-///
+/**
+    Inserts `elm` into the ordered array.
+    @par
+    - `Arr`: the inline array type.
+    - `Elm`: the element type.
+    - `Cmp`: the ordering relation.
+    @arg
+    - `arr`: the array to modify.
+    - `elm`: the value to insert.
+    - `cmp`: the ordering relation used to find the insertion position.
+    @ret
+    - The insertion index if insertion succeeds.
+    - `-1` if the array is full or an equal value already exists.
+    @req
+    - `arr` is ordered according to `cmp`.
+**/
 template<SomeInlineArray Arr, typename Elm, OrderType Cmp = Lne>
 cons fn insert(Arr& arr, Elm&& elm, Cmp cmp = lne) noexce -> isize
     with is_total_ordered<ElemIn<Arr>> && same_or_cvref<ElemIn<Arr>, Elm>
@@ -279,49 +418,103 @@ inln cons fn slice(Arr& arr, isize lo, isize hi) noexce -> declt(slice(arr))
     return slice(slice(arr), lo, hi);
 }
 
-/** Discards all live elements without changing storage or capacity. **/
+/**
+    Discards all live elements without changing storage or capacity.
+    @par
+    - `Arr`: the inline array type.
+    @arg
+    - `arr`: the array to clear.
+    @inf
+    - The element values remain in storage but are outside the logical range.
+**/
 template<SomeInlineArray Arr>
 inln fn clear(Arr& arr) noexce -> void
 {
     arr.len = 0;
 }
 
-/** Sets each live element to `value`. **/
+/**
+    Sets each live element to `value`.
+    @arg
+    - `arr`: the array whose elements are set.
+    - `value`: the value copied to each live element.
+**/
 template<SomeInlineArray Arr>
 inln fn fill(Arr& arr, ElemIn<Arr> value) noexce -> void
 {
     fill(slice(arr), value);
 }
 
-/** Copies up to the fixed array's live length; returns the number copied. **/
+/**
+    Copies values from `src` up to the live length of `arr`.
+    @par
+    - `Arr`: the inline array type.
+    - `E`: the source element type.
+    @arg
+    - `arr`: the destination array.
+    - `src`: the source view.
+    @ret
+    - The number of elements copied.
+**/
 template<SomeInlineArray Arr, typename E>
 inln fn copy(Arr& arr, Slice<E> src) noexce -> isize with same_as<ElemIn<Arr> const, E const>
 {
     return copy(slice(arr), src);
 }
 
-/** Changes logical length within fixed capacity, value-initializing newly exposed elements. **/
+/**
+    Changes the logical length within the fixed capacity.
+    @par
+    - `Arr`: the inline array type.
+    @arg
+    - `arr`: the array to resize.
+    - `new_len`: the requested logical length.
+    - `flags`: whether newly exposed elements are zeroed.
+    @ret
+    - `none` if the length is changed.
+    - `Err_InvalidArg` if `new_len` is outside `[0, arr.cap]`.
+    - The error returned by `mem_zero` if zeroing fails.
+    @inf
+    - Newly exposed element bytes are zeroed by default.
+    - `AllocFlag_None` leaves newly exposed element bytes unchanged.
+    - Zero bytes do not necessarily represent a valid value of the element type.
+**/
 template<SomeInlineArray Arr>
-fn resize(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
+fn resize(Arr& arr, SizeIn<Arr> new_len, AllocFlag flags = AllocFlag_Zero) noexce -> ErrorCode
 {
     if (new_len < 0 || new_len > arr.cap) {
         return Err_InvalidArg;
     }
     if (new_len > arr.len) {
-        init_value<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len);
+        if (flags & AllocFlag_Zero) {
+            auto err = init_zero<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len) or_return err;
+        } else {
+            init_uninit<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len);
+        }
     }
     arr.len = new_len;
     return none;
 }
 
 /**
-    Inserts a range at `index`, supporting self-insertion without allocation.
+    Inserts a range at `index` without allocating storage.
+    @par
+    - `Arr`: the inline array type.
+    @arg
+    - `arr`: the array to modify.
+    - `index`: the insertion position.
+    - `src`: the first source element.
+    - `count`: the number of source elements.
     @req
-    - For positive `count`, an external, non-null `src` provides that many live,
-      aligned, accessible elements.
+    - `index` is in `[0, arr.len]`.
+    - For positive `count`, an external `src` provides that many live and accessible elements.
     @ret
-    - Invalid bounds, internal source ranges, or insufficient capacity return `Err_InvalidArg`.
-    - A null source with positive `count` returns `Err_NullPtr`; failures leave `arr` unchanged.
+    - `none` if the elements are inserted.
+    - `Err_InvalidArg` if bounds, source range, or capacity are invalid.
+    - `Err_NullPtr` if `src` is null and `count` is positive.
+    @inf
+    - The source may refer to a live range within `arr`.
+    - Failure leaves `arr` unchanged.
 **/
 template<SomeInlineArray Arr>
 fn insert_at(Arr& arr, isize index, ElemIn<Arr> const* src, isize count) noexce -> ErrorCode
@@ -382,7 +575,17 @@ inln fn append(Arr& arr, Slice<E> src) noexce -> ErrorCode with same_as<ElemIn<A
     return append(arr, src.ptr, src.len);
 }
 
-/** Appends one value, returning `Err_InvalidArg` when the fixed capacity is full. **/
+/**
+    Appends one value to the array.
+    @par
+    - `Arr`: the inline array type.
+    @arg
+    - `arr`: the array to modify.
+    - `value`: the value to append.
+    @ret
+    - `none` if the value is appended.
+    - `Err_InvalidArg` if the array is full.
+**/
 template<SomeInlineArray Arr>
 inln fn push_tail(Arr& arr, ElemIn<Arr> value) noexce -> ErrorCode
 {

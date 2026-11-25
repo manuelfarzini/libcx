@@ -127,7 +127,13 @@ struct ___add_lref<T, true>
 template<typename T>
 using add_lref = typename ___add_lref<T>::Type;
 
-/** `declv<T>()` yields an rvalue reference to `T` in unevaluated contexts. **/
+/**
+    Produces an rvalue-reference expression for `T` in an unevaluated context.
+    @par
+    - `T`: the type used to form the reference.
+    @ret
+    - An rvalue reference to `T`, after reference collapsing.
+**/
 template<typename T>
 cons fn declv() noexce -> add_rref<T>;
 

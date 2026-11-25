@@ -1,4 +1,4 @@
-/** @File libcx/str/zero_string.hh **/
+/** @file libcx/str/zero_string.hh **/
 #ifndef CX_STR_ZERO_STRING_HH
 #define CX_STR_ZERO_STRING_HH
 #include <libcx/uti/utilities.hh>
@@ -12,7 +12,16 @@ struct ZeroString;
 CX_CONCEPT_GEN_TEMPL(ZeroString, is_zero_string, CZeroString, usize N, N);
 #define Zero_String cx::str::CZeroString auto
 
-/** A zero-terminated character `buf`fer with `len`gth equals to `N`. **/
+/**
+    A fixed-size character array with a zero terminator.
+    @par
+    - `N`: the number of characters in the array including the terminator.
+    @rep
+    - `buf`: the character storage.
+    - `len`: the array size including the terminator.
+    @inv
+    - `buf[len - 1]` is the zero terminator.
+**/
 template<usize N>
 struct ZeroString
 {
@@ -61,7 +70,15 @@ struct ZeroString
 template<usize N>
 ZeroString(char const (&)[N]) -> ZeroString<N>;
 
-/// Copy `src` literal of size `N` into `dst` buffer and advance `i`ndex.
+/**
+    Copies the non-terminating characters of a literal into `dst`.
+    @par
+    - `N`: the source literal size including its terminator.
+    @arg
+    - `dst`: the destination zero string.
+    - `src`: the source literal.
+    - `i`: the destination index, advanced by the number of copied characters.
+**/
 template<usize N>
 inln comp fn priv__zs_copy_advance(
     CZeroString auto& dst,
@@ -73,8 +90,15 @@ inln comp fn priv__zs_copy_advance(
     }
 }
 
-/// Creates a `ZeroString` from a list of literals of size `Ns...`.
-/// The resulting lenght counts only a single `null` terminator.
+/**
+    Concatenates string literals into one zero-terminated string.
+    @par
+    - `Ns`: the sizes of the source literals including their terminators.
+    @arg
+    - `srcs`: the string literals to concatenate.
+    @ret
+    - A zero string containing all source characters and one final terminator.
+**/
 template<usize... Ns>
 comp fn zs_create(char const (&... srcs)[Ns]) noexce -> CZeroString auto
 {
@@ -85,7 +109,13 @@ comp fn zs_create(char const (&... srcs)[Ns]) noexce -> CZeroString auto
     return res;
 }
 
-/// Copy `src` ZeroString into `dst` buffer and advance `i`ndex.
+/**
+    Copies the non-terminating characters of a zero string into `dst`.
+    @arg
+    - `dst`: the destination zero string.
+    - `src`: the source zero string.
+    - `i`: the destination index, advanced by the number of copied characters.
+**/
 inln comp fn priv__zs_copy_advance(
     CZeroString auto&        dst,
     CZeroString auto const&  src,
@@ -96,7 +126,13 @@ inln comp fn priv__zs_copy_advance(
     }
 }
 
-/// Creates a `ZeroString` from a list of `ZeroStrings`.
+/**
+    Concatenates zero strings into one zero-terminated string.
+    @par
+    - `Zs`: the zero strings to concatenate.
+    @ret
+    - A zero string containing all source characters and one final terminator.
+**/
 template<ZeroString... Zs>
 comp fn zs_create() noexce -> Zero_String
 {
@@ -107,7 +143,16 @@ comp fn zs_create() noexce -> Zero_String
     return res;
 }
 
-///
+/**
+    Creates a zero string containing the first `M` characters of `Z`.
+    @par
+    - `Z`: the source zero string.
+    - `M`: the result size including its terminator.
+    @ret
+    - A zero string of size `M` with a final zero terminator.
+    @req
+    - `M` is positive and less than `Z.len`.
+**/
 template<ZeroString Z, usize M>
     requires(M < Z.len)
 comp fn zs_create() noexce -> Zero_String
@@ -120,7 +165,6 @@ comp fn zs_create() noexce -> Zero_String
     return res;
 }
 
-/// Formatter to integrate ZeroString into the `fmt` API.
 // inln cons fn format_as(Zero_String const& z) noexce -> fmt::string_view
 // {
 //     return {z.buf, z.len};

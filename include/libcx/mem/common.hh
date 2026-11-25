@@ -47,7 +47,13 @@ onedef cons isize DEF_ALIGN  = 2 * MAX_ALIGN;
 static_assert(MAX_ALIGN % PTR_ALIGN == 0, "`MAX_ALIGN` must be a multiple of `ptr_align`");
 static_assert((MAX_ALIGN & (MAX_ALIGN - 1)) == 0, "`MAX_ALIGN` must be a power of 2");
 
-/** Predicate that is `true` if `Tp` requires more alignment than `max_align_t`. **/
+/**
+    Determines whether `Tp` requires stricter alignment than `max_align_t`.
+    @par
+    - `Tp`: the type whose alignment is checked.
+    @ret
+    - `true` if `Tp` is over-aligned and `false` otherwise.
+**/
 template<typename Tp> proposition is_over_aligned = align_of(Tp) > align_of(max_align_t);
 
 /**
@@ -55,10 +61,11 @@ template<typename Tp> proposition is_over_aligned = align_of(Tp) > align_of(max_
     @arg
     - `dst`: the destination pointer.
     - `src`: the source pointer.
-    - `size`: the number of bytes to copy.
+    - `size`: the number of bytes to copy [B].
     @req
     - `dst` refers to storage valid for `size` bytes.
     - `src` refers to storage valid for `size` bytes.
+    - `size` is nonnegative.
     - Source and destination ranges do not overlap.
 **/
 inln cons fn mem_copy(mutaptr cx_restrict dst, readptr cx_restrict src, isize size) noexce -> void
@@ -76,6 +83,7 @@ inln cons fn mem_copy(mutaptr cx_restrict dst, readptr cx_restrict src, isize si
     @req
     - `dst` refers to storage valid for `num` elements of type `T`.
     - `src` refers to storage valid for `num` elements of type `T`.
+    - `num` is nonnegative.
     - Source and destination ranges do not overlap.
 **/
 template<typename T>
@@ -88,12 +96,14 @@ inln cons fn mem_copy(T* cx_restrict dst, T const* cx_restrict src, isize num) n
 }
 
 /**
-    Copies `size` bytes from `src` to `dst`.
+    Copies `size` bytes from `src` to `dst`, allowing overlap.
     @arg
     - `dst`: the destination pointer.
     - `src`: the source pointer.
+    - `size`: the number of bytes to copy [B].
     @req
-    - `src` and `dst` have `size` bytes.
+    - `src` and `dst` each refer to storage valid for `size` bytes.
+    - `size` is nonnegative.
 **/
 inln cons fn mem_move(mutaptr dst, readptr src, isize size) -> void
 {
@@ -105,8 +115,10 @@ inln cons fn mem_move(mutaptr dst, readptr src, isize size) -> void
     @arg
     - `dst`: the destination pointer.
     - `src`: the source pointer.
+    - `num`: the number of elements to copy.
     @req
-    - `src` and `dst` have `num` elements.
+    - `src` and `dst` each refer to storage valid for `num` elements of type `T`.
+    - `num` is nonnegative.
 **/
 template<typename T>
 inln cons fn mem_move(T* dst, T const* src, isize num) noexce -> void with (not is_void<T>)
@@ -115,13 +127,14 @@ inln cons fn mem_move(T* dst, T const* src, isize num) noexce -> void with (not 
 }
 
 /**
-    Takes `num` elements of type `T` from `src` to `dst`.
-    If `T` is not move assignable, then behaves like `memcopy`.
+    Assigns `num` elements from `src` to `dst` using `take`.
+    If `T` is not move assignable, the elements are copied.
     @arg
     - `dst`: the destination pointer.
     - `src`: the source pointer.
     @req
-    - `src` and `dst` have `num` elements.
+    - `src` and `dst` each refer to storage valid for `num` elements of type `T`.
+    - `num` is nonnegative.
 **/
 template<CpOrMvAsble T>
 cons fn mem_take(T* dst, T const* src, isize num) noexce -> void with (not is_void<T>)
@@ -136,9 +149,14 @@ cons fn mem_take(T* dst, T const* src, isize num) noexce -> void with (not is_vo
     @arg
     - `data`: pointer to the memory to be set.
     - `val`: value to set the memory to.
-    - `size`: size of the memory in bytes.
+    - `size`: the number of bytes to set [B].
+    @ret
+    - `none` if the memory is set.
+    - `Err_OpFail` if the underlying `memset` call returns `null`.
     @req
     - `data` has at least `size` bytes.
+    - `data` is not null.
+    - `size` is nonnegative.
 **/
 cons fn mem_set(mutaptr data, u8 val, isize size) -> ErrorCode
 {
@@ -162,12 +180,14 @@ cons fn mem_set(mutaptr data, u8 val, isize size) -> ErrorCode
     Zeroes `size` bytes of memory at `data`.
     @arg
     - `data`: pointer to the memory to be zeroed.
-    - `size`: size of the memory in bytes.
+    - `size`: the number of bytes to zero [B].
     @ret
-    - `ErrorCode`.
+    - `none` if the bytes are zeroed.
+    - The error returned by `mem_set` otherwise.
     @req
     - `data` has at least `size` bytes.
     - `data` is not null.
+    - `size` is nonnegative.
 **/
 cons fn mem_zero(mutaptr data, isize size) -> ErrorCode
 {
@@ -178,11 +198,13 @@ cons fn mem_zero(mutaptr data, isize size) -> ErrorCode
     Zeroes `size` bytes of memory at `data`.
     @arg
     - `data`: pointer to the memory to be zeroed.
-    - `size`: size of the memory in bytes.
+    - `size`: the number of bytes to zero [B].
     @ret
-    - The generated `ErrorCode` if any, `none` otherwise.
+    - `none` if the bytes are already zero or are successfully zeroed.
+    - `Err_NullPtr` if `data` is `null`.
+    - `Err_InvalidArg` if `size` is non-positive.
     @req
-    - `data` has at least `size` bytes.
+    - For positive `size`, `data` refers to storage valid for `size` bytes.
     @inf
     - Intended for virtual memory that may already be mapped to a zero page.
 **/
@@ -282,8 +304,8 @@ cons fn mem_zero_condition(mutaptr data, isize size) -> ErrorCode
     - The template value is initialized with `T{}` and copied using `mem_copy`.
     - Default member initializers are respected.
 **/
-template<PassiveValue T>
-inln cons fn init_value(mutaptr ptr, isize num) noexce -> void
+template<PassiveType T>
+inln cons fn init_value(mutaptr ptr, isize num) noexce -> void with ValueInitble<T>
 {
     cx_assert(ptr != null && num > 0);
 
@@ -293,6 +315,50 @@ inln cons fn init_value(mutaptr ptr, isize num) noexce -> void
     for (isize i = 0; i < num; i++) {
         mem_copy(buf + i, &value, 1);
     }
+}
+
+/**
+    Zeroes storage for `num` elements and starts object lifetimes when permitted.
+    @arg
+    - `ptr`: destination storage.
+    - `num`: number of elements to initialize.
+    @req
+    - `ptr` is not null and is properly aligned for `T`.
+    - `ptr` refers to storage sufficient for `num` elements of type `T`.
+    - `num` is positive and the byte size is representable by `isize`.
+    @ret
+    - `none` if the bytes are zeroed.
+    - The error returned by `mem_zero` otherwise.
+    @inf
+    - `mem_move` implicitly starts object lifetimes when the resulting operations are defined.
+    - A zero byte representation is not necessarily a valid value for every `T`.
+**/
+template<PassiveType T>
+inln cons fn init_zero(mutaptr ptr, isize num) noexce -> ErrorCode
+{
+    cx_assert(ptr != null && num > 0);
+
+    isize size = num * size_of(T);
+    auto err = mem_zero(ptr, size) or_return err;
+    mem_move(ptr, ptr, size);
+    return none;
+}
+
+/**
+    Starts object lifetimes in storage when permitted without changing its bytes.
+    @req
+    - `ptr` is not null and is properly aligned for `T`.
+    - `ptr` refers to storage sufficient for `num` elements of type `T`.
+    - `num` is positive and the byte size is representable by `isize`.
+    @inf
+    - `mem_move` implicitly starts object lifetimes when the resulting operations are defined.
+    - The bytes are not initialized and must not be read as invalid values.
+**/
+template<PassiveType T>
+inln fn init_uninit(mutaptr ptr, isize num) noexce -> void
+{
+    cx_assert(ptr != null && num > 0);
+    mem_move(ptr, ptr, num * size_of(T));
 }
 
 /**
@@ -311,7 +377,7 @@ inln cons fn init_value(mutaptr ptr, isize num) noexce -> void
     - The template value is created once and replicated using `mem_copy`.
     - Arguments are taken by const reference because they are not consumed.
 **/
-template<PassiveValue T, typename... Args>
+template<PassiveType T, typename... Args>
 inln cons fn init_args(mutaptr ptr, isize num, Args const&... args) noexce -> void
 {
     cx_assert(ptr != null && num > 0);
@@ -339,7 +405,7 @@ inln cons fn init_args(mutaptr ptr, isize num, Args const&... args) noexce -> vo
     - Elements are copied directly when `T` and `U` match.
     - Otherwise, each element is converted to `T` before copying.
 **/
-template<PassiveValue T, typename U>
+template<PassiveType T, typename U>
 inln cons fn init_list(mutaptr ptr, initls<U> lst) noexce -> void
 {
     cx_assert(ptr != null && lst.size() > 0);

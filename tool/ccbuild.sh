@@ -36,7 +36,7 @@ configure() {
   cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
 }
 
-xmode() {
+ccmode() {
   echo "Select build mode:"
   select choice in "Debug" "Release"; do
     case "$choice" in
@@ -52,7 +52,7 @@ xmode() {
   done
 }
 
-xclean() {
+ccclean() {
   check_cmake || return 1
   if [[ ! -d "$BUILD_DIR" ]]; then
     echo "No build directory to clean."
@@ -62,7 +62,7 @@ xclean() {
   cmake --build "$BUILD_DIR" --target clean
 }
 
-xcleanall() {
+cccleanall() {
   check_cmake || return 1
   echo "Performing full cleanup..."
   if [[ -d "$BUILD_DIR" ]]; then
@@ -71,7 +71,7 @@ xcleanall() {
   rm -rf "$BUILD_DIR" .cache
 }
 
-xbuild() {
+ccbuild() {
   check_cmake || return 1
 
   configure
@@ -87,8 +87,8 @@ xbuild() {
   cmake --build "$BUILD_DIR" --target "$project_name" --parallel "$CPU_CORES"
 }
 
-xrun() {
-  xbuild
+ccrun() {
+  ccbuild
 
   local project_name
   project_name="$(get_project_name)"
@@ -103,12 +103,12 @@ xrun() {
   fi
 }
 
-xrebuild() {
-  xcleanall
-  xrun
+ccrebuild() {
+  cccleanall
+  ccrun
 }
 
-xtest() {
+cctest() {
   check_cmake || return 1
 
   configure

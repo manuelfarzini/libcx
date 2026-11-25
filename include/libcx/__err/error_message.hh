@@ -3,7 +3,7 @@
 #ifndef CX_ERR_ERROR_MESSAGE
 #define CX_ERR_ERROR_MESSAGE
 
-#include <libcx/config.hh>
+#include <libcx/conf.hh>
 #include <libcx/mem/pointer.hh>
 #include <libcx/uti/utilities.hh>
 #include <libcx/str/string.hh>

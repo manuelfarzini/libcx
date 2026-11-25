@@ -16,7 +16,14 @@ inline namespace uti {
 
 // Type erasure
 
-/** Predicate `true` if `C` is a container with raw erased byte storage. **/
+/**
+    Determines whether `C` exposes raw byte storage through a recognized storage field.
+    @par
+    - `C`: the type to inspect.
+    @ret
+    - `true` if a recognized storage field is a byte array or byte pointer.
+    - `false` otherwise.
+**/
 template<typename C> proposition is_erased_container = requires(C c) {
     with ((is_raw_array<rm_cvref<declt(c.storage)>> &&
           same_as<rm_extent<rm_cvref<declt(c.storage)>>, u8>) ||
@@ -29,13 +36,23 @@ template<typename C> proposition is_erased_container = requires(C c) {
          (is_raw_ptr<rm_cvref<declt(c.ptr)>> && same_as<rm_ptr<rm_cvref<declt(c.ptr)>>, u8>));
 };
 
-/** Predicate `true` if `T` is a container with a raw `storage`.   **/
+/**
+    Determines whether `T` satisfies the erased-container concept.
+    @par
+    - `T`: the type to inspect.
+    @ret
+    - `true` if `T` satisfies `is_erased_container`.
+**/
 template<typename C> concept SomeErasedContainer = is_erased_container<C>;
 
 /**
-    Returns a pointer to the object at `p` with its lifetime refreshed.
+    Returns a pointer to the live object at `p`.
+    @par
+    - `T`: the object type.
+    @arg
+    - `p`: a pointer to storage containing a live object.
     @ret
-    - A pointer to the object at `p`, with its lifetime refreshed.
+    - A pointer to the object at `p` with its lifetime refreshed.
     @inf
     - To be used after constructing or re-constructing an object in existing
     storage, so the returned pointer refers to the current live object.
@@ -47,11 +64,15 @@ nodisc cons fn launder(T* p) noexce -> T* with (!is_func<T> && !is_void<T>)
 }
 
 /**
-    Returns the raw memory of an `ErasedContainer` `c`.
+    Returns the raw storage exposed by an erased container.
+    @par
+    - `C`: the erased-container type.
+    @arg
+    - `c`: the container whose storage is accessed.
     @ret
-    - A `T` pointer to the raw memory of an `ErasedContainer` `c`
+    - A pointer to the container's raw storage.
     @inf
-    - To be used to construct elements in `c`.
+    - Use this pointer when constructing elements in `c`.
 **/
 template<SomeErasedContainer C>
 inln cons fn get_place(C& c) noexce -> ElemIn<C>*
@@ -60,11 +81,15 @@ inln cons fn get_place(C& c) noexce -> ElemIn<C>*
 }
 
 /**
-    Returns a pointer to a live object stored in an `ErasedContainer` `c`.
+    Returns a pointer to a live object in an erased container.
+    @par
+    - `C`: the erased-container type.
+    @arg
+    - `c`: the container holding the object.
     @ret
-    - A `T` pointer to a live object stored in an `ErasedContainer` `c`.
+    - A pointer to the live object in `c`.
     @inf
-    - To be used to access a fully constructed object in `c`.
+    - Use this pointer to access a fully constructed object in `c`.
 **/
 template<SomeErasedContainer C>
 inln cons fn get_object(C& c) noexce -> ElemIn<C>*
@@ -88,19 +113,12 @@ struct ___KeyOrSelf<T, Void<typename T::KeyType>>
     using Type = typename T::KeyType;
 };
 /**
-    Extract the key type from a container. If the `ElemType` in the container
-    does not have a `KeyType`, it is set as the `ElemType` itself.
-    It relies on SFINAE: the `void` template parameter fails substituition if
-    the `ElemType` does not have a `KeyType`.
-    It is meant to be used as follows.
-    ```
-    template<typename T>
-    struct Container {
-    using ElemType = T;
-    using KeyType = cx::KeyOrSelf<T>;
-    // ...
-    };
-    ```
+    Selects a key type from `T`.
+    @par
+    - `T`: the element type or a type that defines `KeyType`.
+    @ret
+    - `T::KeyType` when that type exists.
+    - `T` otherwise.
 **/
 template<typename T>
 using KeyOrSelf = typename ___KeyOrSelf<T>::Type;

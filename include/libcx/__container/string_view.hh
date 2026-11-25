@@ -1,18 +1,18 @@
-/** **/
+/** @file  **/
 
 #ifndef CX___CONTAINER_STRING_VIEW_HH
 #define CX___CONTAINER_STRING_VIEW_HH
 
-#include "libcx/config.hh"
+#include "libcx/conf.hh"
 #include "libcx/uti/iterator.hh"
 
-onedef cons fn cx_has_zero_byte_u64(u64 x) -> b32
+cons fn cx_has_zero_byte_u64(u64 x) -> b32
 {
     // Hacker's Delight: detect any zero byte
     return ((x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL) != 0;
 }
 
-inln onedef cons fn cx_first_zero_byte_u64(u64 x) -> u32
+inln cons fn cx_first_zero_byte_u64(u64 x) -> u32
 {
     u64 m = (x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL;
 
@@ -25,7 +25,7 @@ inln onedef cons fn cx_first_zero_byte_u64(u64 x) -> u32
     return u32(idx >> 3);
 
 #else
-    u8 const* b = ptrcu8(&x);
+    u8 const* b = cast(u8 const*, &x);
     for (u32 i = 0; i < 8; ++i)
         if (b[i] == 0)
             return i;
@@ -33,7 +33,7 @@ inln onedef cons fn cx_first_zero_byte_u64(u64 x) -> u32
 #endif
 }
 
-inln onedef cons fn cx_strlen_u8(u8 const* s) -> isize
+inln cons fn cx_strlen_u8(u8 const* s) -> isize
 {
     u8 const* p = s;
 
@@ -56,7 +56,7 @@ inln onedef cons fn cx_strlen_u8(u8 const* s) -> isize
     }
 }
 
-inln onedef cons fn cx_strlen(char const* txt) noexce -> isize
+inln cons fn cx_strlen(char const* txt) noexce -> isize
 {
     return isize(::strlen(txt));
 }
@@ -65,9 +65,9 @@ inln onedef cons fn cx_strlen(char const* txt) noexce -> isize
     @req
     - `txt` must be null-terminated
 **/
-inln onedef cons fn cx_strlen(u8 const* txt) noexce -> isize
+inln cons fn cx_strlen(u8 const* txt) noexce -> isize
 {
-    return isize(::strlen(ptrcch8(txt)));
+    return isize(::strlen(cast(char const *, txt)));
 }
 
 namespace cx {
@@ -105,14 +105,15 @@ struct vstring
 };
 
 template<typename T>
-inln onedef cons fn slice(T const& src) noexce -> vstring;
+inln cons fn slice(T const& src) noexce -> vstring;
 
 template<typename T>
-inln onedef cons fn slice(T const* src) noexce -> vstring;
+inln cons fn slice(T const* src) noexce -> vstring;
 
 template<typename T, typename S>
-inln onedef cons fn slice(T const* src, S len = -1) noexce -> vstring;
+inln cons fn slice(T const* src, S len = -1) noexce -> vstring;
 
+/// XXX: wrong
 template<typename T> proposition is_string_like = requires(T t) { [] { cx::slice(t); }(); };
 
 template<> proposition is_string_like<vstring> = true;
@@ -126,8 +127,7 @@ struct StringIter
     isize pos = 0;
 };
 
-template<>
-inln onedef cons fn slice(u8 const* txt, isize len) noexce -> vstring
+inln cons fn slice(u8 const* txt, isize len) noexce -> vstring
 {
     if (len < 0) unlike {
         len = cx_strlen(txt);
@@ -135,10 +135,9 @@ inln onedef cons fn slice(u8 const* txt, isize len) noexce -> vstring
     return {byteptr(txt), len};
 }
 
-template<>
-inln onedef cons fn slice(char const* txt) noexce -> vstring
+inln cons fn slice(char const* txt) noexce -> vstring
 {
-    return slice(ptrcu8(txt), cx_strlen(txt));
+    return slice(byteptr(txt), cx_strlen(txt));
 }
 
 }       // namespace cx

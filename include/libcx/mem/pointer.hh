@@ -3,7 +3,7 @@
 #ifndef CX_MEM_POINTER_HH
 #define CX_MEM_POINTER_HH
 
-#include "libcx/config.hh"
+#include "libcx/conf.hh"
 #include "libcx/concept/type.hh"
 
 namespace cx {
@@ -24,8 +24,8 @@ inline namespace mem {
 /**
     Aligns `ptr` upward to the `aln` boundary.
     @arg
-    - `ptr`: the pointer
-    - `aln`: the alignment.
+    - `ptr`: the pointer to align.
+    - `aln`: the requested alignment [B].
     @ret
     - The aligned pointer.
     @req
@@ -38,10 +38,10 @@ inln cons fn align_up(mutaptr ptr, isize aln) noexce -> mutaptr
 }
 
 /**
-    Aligns `ptr` upward to the `aln` boundary.
+    Aligns the integer address `ptr` upward to the `aln` boundary.
     @arg
-    - `ptr`: the pointer.
-    - `aln`: the alignment.
+    - `ptr`: the address to align.
+    - `aln`: the requested alignment [B].
     @ret
     - The aligned pointer.
     @req
@@ -56,8 +56,8 @@ inln cons fn align_up(uptr ptr, isize aln) noexce -> uptr
 /**
     Aligns `off` upward to the `aln` boundary.
     @arg
-    - `off`: the offset or size in bytes.
-    - `aln`: the alignment.
+    - `off`: the offset or size [B].
+    - `aln`: the requested alignment [B].
     @ret
     - The aligned offset or size.
     @req
@@ -71,9 +71,10 @@ inln cons fn align_up(isize off, isize aln) noexce -> isize
 
 /**
     Aligns `ptr` upward to the alignment of `Tp`.
+    @par
+    - `Tp`: the type whose alignment is used.
     @arg
-    - `Tp`: the type to align to.
-    - `ptr`: the pointer.
+    - `ptr`: the pointer to align.
     @ret
     - The aligned pointer.
 **/
@@ -84,10 +85,11 @@ inln cons fn align_up(mutaptr ptr) noexce -> mutaptr
 }
 
 /**
-    Aligns `ptr` upward to the alignment of `Tp`.
+    Aligns the address `ptr` upward to the alignment of `Tp`.
+    @par
+    - `Tp`: the type whose alignment is used.
     @arg
-    - `Tp`: the type to align to.
-    - `ptr`: the pointer.
+    - `ptr`: the address to align.
     @ret
     - The aligned pointer.
 **/
@@ -99,9 +101,10 @@ inln cons fn align_up(uptr ptr) noexce -> uptr
 
 /**
     Aligns `off` upward to the alignment of `Tp`.
+    @par
+    - `Tp`: the type whose alignment is used.
     @arg
-    - `Tp`: the type to align to.
-    - `off`: the initial offset.
+    - `off`: the initial offset [B].
     @ret
     - The aligned offset.
 **/
@@ -112,10 +115,10 @@ inln cons fn align_up(isize off) noexce -> isize
 }
 
 /**
-    Adds `off` to `ptr` and returns the result.
+    Adds a byte offset to `ptr`.
     @arg
-    - `ptr`: the pointer.
-    - `off`: the offset.
+    - `ptr`: the pointer to offset.
+    - `off`: the offset [B].
     @ret
     - The result pointer.
 **/
@@ -125,12 +128,12 @@ inln cons fn ptr_add(auto* ptr, isize off) noexce -> auto*
 }
 
 /**
-    Subtracts `off` from `ptr` and returns the result.
+    Subtracts a byte offset from `ptr`.
     @arg
-    - `ptr`: the pointer.
-    - `off`: the offset.
+    - `ptr`: the pointer to offset.
+    - `off`: the offset [B].
     @ret
-    - the result pointer.
+    - The result pointer.
 **/
 inln cons fn ptr_sub(auto* ptr, isize off) noexce -> auto*
 {
@@ -138,12 +141,14 @@ inln cons fn ptr_sub(auto* ptr, isize off) noexce -> auto*
 }
 
 /**
-    Computes the difference between `end` and `beg`.
+    Computes the byte distance from `beg` to `end`.
     @arg
-    - `beg`: the beginning pointer.
-    - `end`: the end pointer.
+    - `beg`: the starting pointer.
+    - `end`: the ending pointer.
     @ret
-    - The difference in bytes.
+    - The distance from `beg` to `end` [B].
+    @req
+    - `beg` and `end` point into the same allocation or one past its end.
 **/
 inln cons fn ptr_diff(auto* beg, auto* end) noexce -> isize
 {
@@ -151,10 +156,12 @@ inln cons fn ptr_diff(auto* beg, auto* end) noexce -> isize
 }
 
 /**
-    Tags the given pointer with the given `tag`.
+    Sets tag bits in the pointer representation.
+    @par
+    - `Ptr`: the result pointer type.
     @arg
-    - `ptr`: the pointer.
-    - `msk`: bits removed from the pointer representation.
+    - `ptr`: the pointer to tag.
+    - `tag`: the bits to set.
     @ret
     - The tagged pointer.
 **/
@@ -165,10 +172,12 @@ inln cons fn ptr_tag(mutaptr ptr, uptr tag) noexce -> Ptr
 }
 
 /**
-    Removes the tag from the given pointer.
+    Clears selected tag bits from the pointer representation.
+    @par
+    - `Ptr`: the result pointer type.
     @arg
-    - `ptr`: the pointer.
-    - `tag`: the tag.
+    - `ptr`: the pointer to untag.
+    - `msk`: the mask of bits to clear.
     @ret
     - The untagged pointer.
 **/

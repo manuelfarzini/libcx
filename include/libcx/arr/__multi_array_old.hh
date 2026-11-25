@@ -34,7 +34,7 @@ inline namespace arr {
     @nota
     - Runtime row access is supported, but it is intended as a fallback path.
 **/
-template<SomeAllocator A, PlainPassiveValue... Ts> requires (va_size(Ts) > 1)
+template<SomeAllocator A, PlainPassiveType... Ts> requires (va_size(Ts) > 1)
 struct MultiArray {
     using Types = TypeSeq<Ts...>;
     using Self = MultiArray<A, Ts...>;
@@ -129,7 +129,7 @@ fn get_elm(SomeMultiArrayOld auto& arr, isize col) -> TypeAt<Row, typename types
     @ret
     - The generated `ErrorCode` if any, `null` otherwise.
 **/
-template<PlainPassiveValue... Ts>
+template<PlainPassiveType... Ts>
 fn reserve(MultiArray<HeapAllocator, Ts...>& arr, isize wanted_cap) -> ErrorCode
 {
     if (wanted_cap <= arr.cap) {
@@ -148,7 +148,7 @@ fn reserve(MultiArray<HeapAllocator, Ts...>& arr, isize wanted_cap) -> ErrorCode
     @nota
     - The capacity grows by repeated doubling.
 **/
-template<PlainPassiveValue... Ts>
+template<PlainPassiveType... Ts>
 fn ensure_capacity(MultiArray<HeapAllocator, Ts...>& arr, isize req_len) -> ErrorCode
 {
     if (req_len <= arr.cap) {
@@ -174,7 +174,7 @@ fn ensure_capacity(MultiArray<HeapAllocator, Ts...>& arr, isize req_len) -> Erro
     - Binds each typed row pointer inside `arr.ptrs`.
     - Resets `len` to `0` and sets `cap` to `new_cap`.
 **/
-template<PlainPassiveValue... Ts>
+template<PlainPassiveType... Ts>
 fn alloc(
     MultiArray<HeapAllocator, Ts...>&  arr,
     isize                       new_cap,
@@ -220,7 +220,7 @@ fn alloc(
     - Rebinds each typed row pointer inside `arr.ptrs`.
     - Zeroes the newly allocated tail when `AllocFlags_Zero` is set.
 **/
-template<PlainPassiveValue... Ts>
+template<PlainPassiveType... Ts>
 fn resize(
     MultiArray<HeapAllocator, Ts...>&  arr,
     isize                       new_cap,
@@ -270,7 +270,7 @@ fn resize(
     @nota
     - Clears all typed row pointers and resets length/capacity.
 **/
-template<PlainPassiveValue... Ts>
+template<PlainPassiveType... Ts>
 fn free(MultiArray<HeapAllocator, Ts...>& arr) -> ErrorCode
 {
     mutaptr ptr = base_ptr(arr);

@@ -1,0 +1,20 @@
+[hover]
+show_aka = false
+
+[inlay_hints]
+enabled = false
+
+[code_completion]
+arguments = "delimiters"
+insert_includes = false
+
+[documentation]
+format = "doxygen"
+
+[diagnostics]
+slow_clang_tidy_checks = false
+suppress = ["-Wmissing-braces"]
+
+[[rules]]
+compile_commands = ["build"]
+append = ["-Wno-c2y-extensions"]

@@ -3,13 +3,14 @@
 #ifndef CX_ERR_ERROR_MESSAGE
 #define CX_ERR_ERROR_MESSAGE
 
-#include <libcx/config.hh>
+#include <libcx/conf.hh>
 #include <libcx/mem/pointer.hh>
 #include <libcx/uti/utilities.hh>
 #include <libcx/str/string.hh>
 
 namespace cx {
 inline namespace err {
+
 // Definitions
 
 enum ErrorTag : uptr;
@@ -23,8 +24,9 @@ CX_CONCEPT_GEN(ErrorPointer, is_error_pointer, CErrorPointer);
 #define IError_Message cx::err::CIErrorMessage auto
 #define Error_Message cx::err::CErrorMessage auto
 #define Error_Pointer cx::err::CErrorPointer auto
-inln onedef cons fn priv__ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*;
-inln onedef cons fn priv__ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*;
+inln cons priv fn __ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*;
+inln cons priv fn __ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*;
+
 // Declarations
 
 /// A tag that specifies the error type.
@@ -45,8 +47,7 @@ static_assert(ErrorTagMask < 1UL << 63);
 static_assert(ErrorTagMask == ErrorTagEnd);
 
 /// An error message interface.
-struct IErrorMessage
-{};
+struct IErrorMessage {};
 
 /// An error message with a `buf`fer given by a `ZeroString`.
 template<usize L>
@@ -115,13 +116,13 @@ struct ErrorPointer
 };
 
 /// Tags the given pointer to error message with the given `tag`.
-inln onedef cons fn priv__ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*
+inln cons priv fn __ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*
 {
     return mem::ptr_tag<IErrorMessage*>(ptr, tag);
 }
 
 /// Removes the tag from the given pointer to error message.
-inln onedef cons fn priv__ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*
+inln cons priv fn __ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*
 {
     return mem::ptr_untag<IErrorMessage*>(ptr, ErrorTagMask);
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include "libcx/conf/config.hh"
+#include "libcx/conf/conf.hh"
 #include "libcx/__io/io.hh"
 #include "libcx/mem/memory.hh"
 #include "libcx/uti/utilities.hh"
