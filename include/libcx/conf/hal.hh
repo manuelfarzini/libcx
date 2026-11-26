@@ -350,6 +350,7 @@
 #    include <arm_neon.h>
 #endif
 
+#include <float.h>
 #include <stdio.h>
 #include <string.h>
 

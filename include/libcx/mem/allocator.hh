@@ -90,6 +90,17 @@ inln fn mem_free(Allocator a, mutaptr ptr) noexce -> Res<mutaptr, ErrorCode>
 }
 
 /**
+    Releases storage with its known allocation extent and alignment.
+    @req
+    - `ptr`, `size` [B], and `align` [B] describe a live allocation belonging to `a`.
+**/
+inln fn mem_free(
+    Allocator a, mutaptr ptr, isize size, isize align
+) noexce -> Res<mutaptr, ErrorCode> {
+    return a.call(a.data, AllocMode_Free, 0, align, ptr, size, AllocFlag_None);
+}
+
+/**
     Resizes storage through the given allocator.
     @arg
     - `a`: the allocator that owns the storage.

@@ -8,7 +8,7 @@
 namespace cx {
 inline namespace io {
 
-onedef cons ErrorCode IoErr_Unsupported   = 6;
+onedef cons ErrorCode IoErr_Unsupported    = 6;
 onedef cons ErrorCode IoErr_NotFound       = 7;
 onedef cons ErrorCode IoErr_AlreadyExists  = 8;
 onedef cons ErrorCode IoErr_Permission     = 9;
