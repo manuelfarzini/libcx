@@ -3,6 +3,7 @@
 ## 1. General philosophy and architecture
 
 - C++23, with a procedural **“C with concepts”** approach.
+- **Pragmatic minimalism** is fundamental. Favor simple, ergonomic operations with predictable behavior, clear costs, and measured performance.
 - Procedural programming is mandatory, not merely preferred.
 - Use plain, C-like `struct` types for data representation.
 - Use free functions for ordinary operations; member functions are prohibited except for narrowly justified mechanisms such as vtables or the provisional minimal iterator interface.
@@ -15,9 +16,8 @@
 - No implicit allocation, deallocation, or resource ownership.
 - Avoid RAII, user-defined constructors/destructors, and custom copy/move behavior for ordinary passive structures.
 - `defer` is an accepted narrow destructor-based scope-exit exception, not a precedent for implicit ownership.
-- Explicit data flow, control flow, error handling, and ownership.
-- Favor predictability, simplicity, performance, and transparent behavior.
-- Use the existing libcx code, the Odin standard library, and the Odin compiler’s C++ source as primary architectural references.
+- Keep data flow, control flow, ownership, and meaningful failure behavior explicit.
+- Use Odin as the primary outside reference for architecture, API ergonomics, error handling, and programmer responsibility. Consult existing libcx code and Odin's compiler source as well.
 
 ## 2. Standard-library independence
 
@@ -49,10 +49,8 @@
 - Avoid wrapper functions that add no meaningful semantics.
 - Avoid excessive indirection.
 - Keep the control flow straightforward.
-- Avoid defensive programming and speculative edge-case handling.
-- Do not complicate normal execution paths to handle implausible programmer mistakes.
-- Prefer contracts and assertions over redundant validation when appropriate.
-- Never sacrifice correctness for simplicity or performance without explicitly recognizing the trade-off.
+- Avoid redundant checks, boilerplate, and safety abstractions that do not materially improve correctness or usability.
+- Use straightforward concepts and `with` for static constraints. Document runtime obligations in `@req` and use `cx_assert` when useful. Programmers are responsible for satisfying those contracts.
 
 ## 4. Naming conventions
 
@@ -347,7 +345,7 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Avoid unnecessary double initialization or zeroing passes.
 - Respect C++ object-lifetime requirements even when exposing a C-like programming model.
 - Use explicit cleanup for resources rather than generic destructor-based cleanup.
-- Propagate genuine allocation failures through the existing error API.
+- Report allocation failures at the allocator boundary. Higher-level APIs may return documented partial results where a status adds no useful decision.
 
 ## 15. Container API conventions
 
@@ -372,20 +370,16 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 
 ## 16. Error handling
 
-- Use explicit Go/Odin-inspired error handling.
-- Represent recoverable failures through `ErrorCode`.
-- Use `Res<Ts...>` for functions returning values alongside errors.
-- Prefer `or_return` and `or_else` where applicable.
-- Avoid unnecessary explicit `if (err)` branches.
-- Use ordinary branches when the macros cannot express the required behavior correctly.
+- Distinguish programming errors, recoverable operational failures, and operations that can yield useful partial results.
+- Consider the likelihood and consequences of failure and whether the caller can act on it. Rarity alone does not justify ignoring it.
+- Use Go/Odin-style `ErrorCode` or `Res<Ts...>` when callers can use explicit status. Prefer direct values, including documented partial results, when status adds no useful decision.
+- Do not add error codes or propagate them through layers without a concrete benefit.
+- Prefer `or_return` and `or_else` where they clarify propagation. Use ordinary branches where needed.
 - Do not introduce alternative error-handling frameworks.
 - Do not revive the old experimental `ResultPair`/error-pointer model.
 - Do not automatically panic on ordinary allocation failures.
 - Let callers decide whether a recoverable failure should become fatal.
-- Distinguish programmer contract violations from legitimate runtime failures.
-- Prefer explicit contracts to defensive programming.
-- Avoid speculative checks for implausible inputs.
-- Preserve state and resource ownership when recovering from failures.
+- Preserve invariants, resource ownership, and documented progress on failure. Do not hide failures that could corrupt state or cause significant unintended behavior.
 
 ## 17. Assertions, diagnostics, and optimization
 
@@ -397,7 +391,7 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Use `cx_assert` to verify representation invariants and internal assumptions.
 - Soft assertions may replace runtime branching for conditions guaranteed by the caller's contract.
 - Do not add recoverable branches solely for extreme values outside documented caller contracts; state representability/range preconditions in `@req` and use `cx_assert` when appropriate.
-- Keep recoverable errors for genuine operational failures, especially allocator failures. Prevent overflow possible during otherwise valid operations, but avoid signed/unsigned conversion scaffolding added only for out-of-contract inputs.
+- Prevent overflow possible during otherwise valid operations, but avoid signed/unsigned conversion scaffolding added only for out-of-contract inputs.
 - Do not use soft assertions as the sole handling of genuinely recoverable runtime failures.
 - Use hard assertions or fatal handling when failure must remain observable in release.
 - Use `cx_assume` only to communicate established facts to the optimizer.
@@ -460,6 +454,7 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Use `@ret` when the return value or recoverable failure behavior requires explanation.
 - Describe successful results concisely.
 - Describe meaningful recoverable errors where helpful.
+- Describe partial results and what, if anything, distinguishes them from complete results.
 - Avoid listing every trivial error mechanically.
 - Never put a handled error condition in `@req`.
 - Avoid repeating an error condition in both the introductory description and `@ret`.
@@ -597,7 +592,7 @@ only for the real include-guard closure and retain the established namespace com
 ## 28. Established references and pending decisions
 
 - Primary existing code reference: `include/libcx/arr/`.
-- Additional architectural references: Odin standard library and Odin compiler C++ source.
+- Primary outside reference: Odin's standard library, philosophy, and compiler C++ source.
 - `__conventions_and_styling.md` is the detailed historical reference; explicitly established later decisions in this checklist and `AGENTS.md` supersede conflicting older rules.
 - `AGENTS.md` is the consolidated operational guide for coding agents.
 - The `EmptyType`/`Empty` rename is established but may still require application throughout the source.

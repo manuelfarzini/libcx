@@ -39,7 +39,7 @@ intern fn bench_cx(u8* dst, isize cap, Load load, i32 n, cstring text) noexce ->
 {
     Slice<u8> buf{dst, cap};
     f64 value = f64((n & 1023) + 1) / 2;
-    Res<str8, ErrorCode> result;
+    str8 result;
     switch (load) {
         case Load_Parse:
             result = bprintf(buf, "literal + %% / tail");
@@ -57,8 +57,7 @@ intern fn bench_cx(u8* dst, isize cap, Load load, i32 n, cstring text) noexce ->
             result = bprintf(buf, "[%s] %d %.3f", text, n, value);
             break;
     }
-    cx_assert_hard(!result.e1, "Benchmark buffer too small");
-    return len(result.e0);
+    return len(result);
 }
 
 template<auto format, typename Count, isize adjust>
@@ -190,18 +189,40 @@ intern fn bench_allocated(cstring text) noexce -> u64
     for (i32 i = 0; i < 3; ++i) {
         BenchAlloc count{};
         Allocator a{count_alloc, &count};
+        isize min_len = isize(::strlen(inputs[i])) + (i == 2 ? 4 : 0);
         u64 start = clock_ns();
         for (i32 j = 0; j < 20000; ++j) {
             auto result = i == 2 ? aprintf(a, patterns[i], inputs[i], j)
                                  : aprintf(a, patterns[i], inputs[i]);
-            cx_assert_hard(!result.e1, "Benchmark allocation failed");
-            sum += u64(len(result.e0));
-            cx_assert_hard(!free(result.e0, a), "Benchmark release failed");
+            cx_assert_hard(len(result) >= min_len, "Benchmark short result");
+            sum += u64(len(result));
+            cx_assert_hard(!free(result, a), "Benchmark release failed");
         }
         f64 ns = f64(clock_ns() - start) / 20000;
         ::printf("allocated %d     %8.1f ns/call  (%ld alloc, %ld resize, %ld free / 20000)\n",
                  i, ns, cast(long, count.allocs), cast(long, count.resizes),
                  cast(long, count.frees));
+    }
+    return sum;
+}
+
+intern fn bench_padding() noexce -> u64
+{
+    cons isize iterations = 200;
+    cstring patterns[]{"%4096d", "%65536d"};
+    isize widths[]{4096, 65536};
+    auto a = heap_allocator();
+    u64 sum = 0;
+    for (isize i = 0; i < 2; ++i) {
+        u64 start = clock_ns();
+        for (isize value = 0; value < iterations; ++value) {
+            auto text = aprintf(a, patterns[i], value);
+            cx_assert_hard(len(text) == widths[i], "Benchmark short result");
+            sum += u64(len(text));
+            cx_assert_hard(!free(text, a), "Benchmark release failed");
+        }
+        f64 ns = f64(clock_ns() - start) / iterations;
+        ::printf("allocated pad %-6ld %8.1f ns/call\n", cast(long, widths[i]), ns);
     }
     return sum;
 }
@@ -231,7 +252,7 @@ intern fn bench_writer() noexce -> u64
         u64 start = clock_ns();
         for (i32 i = 0; i < iterations; ++i) {
             auto result = wprintfn(w, "[%s] %d", "text", i);
-            cx_assert_hard(!result.e1, "Benchmark writer failed");
+            cx_assert_hard(result >= 9, "Benchmark short write");
         }
         cx_assert_hard(!flush(w), "Benchmark flush failed");
         f64 ns = f64(clock_ns() - start) / iterations;
@@ -274,8 +295,8 @@ intern fn bench_file(cstring text) noexce -> u64
         u64 start = clock_ns();
         for (i32 i = 0; i < 20000; ++i) {
             auto result = fprintfn(io, file, "[%s] %d", src, i);
-            cx_assert_hard(!result.e1, "Benchmark write failed");
-            sum += u64(result.e0);
+            cx_assert_hard(result >= (small ? 9 : 1805), "Benchmark short write");
+            sum += u64(result);
         }
         f64 ns = f64(clock_ns() - start) / 20000;
         ::printf("native %-8s %8.1f ns/call  (%ld writes / 20000)\n",
@@ -307,6 +328,7 @@ int main()
     checksum += bench_iteration(str16_from(u"ASCII é € 😀 UTF-16"), "UTF-16 mixed");
     checksum += bench_formats(more);
     checksum += bench_allocated(more);
+    checksum += bench_padding();
     checksum += bench_writer();
     checksum += bench_file(more);
     ::printf("checksum %llu\n", cast(unsigned long long, checksum));

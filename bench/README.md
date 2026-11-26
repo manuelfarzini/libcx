@@ -8,7 +8,7 @@ cmake --build build --target bench_fmt
 build/bin/bench_fmt
 ```
 
-One run on an Apple M1 Pro, macOS ARM64, Homebrew Clang 23.1.6, `-O3`, no LTO,
+Baseline (`c06a538`), one run on an Apple M1 Pro, macOS ARM64, Homebrew Clang 23.1.6, `-O3`, no LTO,
 assertions disabled. Times are nanoseconds per call into a preallocated 4096-byte
 buffer. The last row uses an 1800-byte ASCII argument plus an integer and float.
 Each short workload ran 200,000 calls; the mixed workload ran 20,000. Inputs
@@ -51,6 +51,42 @@ ASCII or BMP rune and 1.0–1.2 ns per rune for the mixed-width samples.
 The two resize requests are growth and final extent adjustment. A long native
 write drains the prefix, bypasses the file buffer for the large contiguous
 field, and drains the suffix.
+
+### Direct-return API comparison
+
+Medians of seven alternating runs on the same M1 Pro/Clang setup. The baseline
+was rebuilt from `c06a538` and ran the same padding cases, unwrapping the
+previous return value. Checksums matched.
+
+| Workload | `c06a538` ns/call | Direct returns ns/call |
+| --- | ---: | ---: |
+| Literal and `%%` | 38.8 | 38.5 |
+| Two decimal integers | 35.1 | 33.6 |
+| Fixed `.3f` | 33.4 | 31.9 |
+| Scientific `.6e` | 65.1 | 63.1 |
+| 1.8 KiB mixed into a buffer | 233.3 | 234.8 |
+| Allocated, 15-byte field | 38.9 | 35.8 |
+| Allocated, 16-byte field | 60.5 | 62.6 |
+| Allocated, fragmented ~1800-byte record | 309.1 | 251.4 |
+| Allocated, 4096-byte padded integer | 575.0 | 155.0 |
+| Allocated, 65536-byte padded integer | 7080.0 | 21005.0 |
+| Direct `Writer`, short records | 49.7 | 49.0 |
+| Buffered `Writer`, short records | 48.5 | 47.3 |
+| Native `Io`, short record | 431.8 | 429.2 |
+| Native `Io`, ~1800-byte record | 1311.6 | 1314.1 |
+
+The ~1800-byte allocated record now uses one allocation and no resizes. The
+15-byte case still makes no allocator calls. Writer callback and native write
+counts are unchanged. The optional `snprintf`, gb, and stb comparison was
+rerun and matched the same output bytes as before, except for gb's unsupported
+scientific notation.
+
+The 64 KiB padding case exposes the trade-off of exact extents. With an early
+256-byte staging buffer it took about 153 µs on this heap. Batching 4 KiB cuts
+that to 21 µs, but repeated growth can still copy the prefix, unlike geometric
+growth. The 4 KiB padding case fits one batch and allocates only once. For very
+large fragmented output, consider a caller-sized buffer or a Writer over
+caller-managed storage.
 
 ### Optional reference formats
 

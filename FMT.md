@@ -61,15 +61,16 @@ if (!err) {
 
 | Destination | Values with spaces | Explicit format | Result |
 | --- | --- | --- | --- |
-| Borrowed stdout from `Io` | `print`, `printn` | `printf`, `printfn` | `Res<isize, ErrorCode>` |
-| `Io`, `File` | `fprint`, `fprintn` | `fprintf`, `fprintfn` | `Res<isize, ErrorCode>` |
-| `Writer&` | `wprint`, `wprintn` | `wprintf`, `wprintfn` | `Res<isize, ErrorCode>` |
-| `Slice<u8>` | `bprint`, `bprintn` | `bprintf`, `bprintfn` | `Res<str8, ErrorCode>` |
-| Allocator, optional first argument | `aprint`, `aprintn` | `aprintf`, `aprintfn` | `Res<str8, ErrorCode>` |
+| Borrowed stdout from `Io` | `print`, `printn` | `printf`, `printfn` | `isize` |
+| `Io`, `File` | `fprint`, `fprintn` | `fprintf`, `fprintfn` | `isize` |
+| `Writer&` | `wprint`, `wprintn` | `wprintf`, `wprintfn` | `isize` |
+| `Slice<u8>` | `bprint`, `bprintn` | `bprintf`, `bprintfn` | `str8` |
+| Optional first `Allocator` | `aprint`, `aprintn` | `aprintf`, `aprintfn` | `str8` |
 
-Each `n` variant adds exactly one LF after successfully formatting the body,
-even for an empty argument list. The ordinary forms insert one ASCII space
-between adjacent arguments. Explicit format strings are `str8` or a source
+Each `n` variant attempts to append one LF after successfully formatting the
+body, even for an empty argument list. It does not attempt LF if the body
+stops early. The ordinary forms insert one ASCII space between adjacent
+arguments. Explicit format strings are `str8` or a source
 accepted by `str8_from`, including ordinary and UTF-8 literals.
 
 ### Grammar
@@ -103,33 +104,49 @@ consume one unit per U+FFFD. C string pointers mean text for `s/v`, but `%p`
 does not read through them. `Rune` and the sized `b*` aliases otherwise print as
 integers. `fmt_rune`, `%c`, and `%t` request the noninteger interpretation explicitly.
 
-Bad syntax, unknown verbs and out-of-range width/precision give
-`FmtErr_InvalidFormat`. Missing or unused arguments and incompatible
-arguments/options give `FmtErr_ArgumentMismatch`. An unsupported C++ type
-gives `FmtErr_Unsupported`, and an unrepresentable total output count gives
-`FmtErr_TooLarge`. Validation is incremental, so a valid prefix might already
-have been emitted. UTF-8 literal spans are also repaired if malformed.
+The caller supplies valid format syntax, exactly one argument per field (not
+counting `%%`), compatible types and options, and a total byte count that fits
+in `isize`. Unsupported argument types are rejected at compile time. Format
+strings, including literals, are checked incrementally at runtime. Violating
+the format contract triggers `cx_assert` when enabled and otherwise stops
+formatting at the invalid request. A valid prefix may already have been emitted.
+Invalid Unicode in text arguments or literal spans is repaired, not treated as
+an invalid format request.
 
 ### Output and ownership
 
-- Writer forms return the count accepted during this call plus any error.
-  They do not flush at the end of a call. A buffered Writer may drain to make
-  room during a write, and accepted bytes may remain buffered afterward.
-- File/stdout forms use a 1024-byte stack buffer and return the count accepted
-  by the file backend. They drain their own buffer on success. On error, any
-  suffix still in that private buffer is discarded; do not retry the whole
-  operation if the count is nonzero. They never close or synchronize a file.
-- Buffer forms return the accepted prefix and any error, including
-  `IoErr_NoSpace`. Short results copy inline; long ones borrow the buffer. Do
-  not modify or release that buffer while a borrowed result is in use. An
-  output error can stop between the bytes of a UTF-8 scalar.
-- Allocated forms return an independent result or an empty string and an
-  error. The default allocator is the libcx heap allocator. There is no
-  allocation for up to 15 output bytes. Growth and final extent adjustment
-  use the supplied allocator and the existing `DynamicArray`; a successful
-  resize may leave the physical block in place. The allocator must support
-  freeing scratch blocks on failure (a free failure there violates the contract).
-  Release a successful long result with `free(s, original_allocator)`.
+These procedures stop on the first operational failure and return the result
+actually retained. There is no status to distinguish a complete result from a
+partial one. An interruption may omit the LF or split a UTF-8 scalar. Use the
+underlying I/O, Writer, or allocator procedures when exact failure information
+matters.
+
+- Writer forms return the count [B] accepted during this call. They do not
+  flush at the end. Writes may drain earlier buffered data to make room, but
+  that data does not count toward this call. Accepted bytes may remain buffered.
+- File and stdout forms use a 1024-byte stack buffer and count only bytes
+  accepted by the file backend. They drain that buffer when formatting
+  completes and discard any unsubmitted suffix when interrupted. If stdout
+  cannot be obtained, they return zero. They never close or synchronize a file.
+- Buffer forms truncate to the supplied capacity and return the accepted
+  prefix. Up to 15 bytes are copied inline. Longer results borrow the buffer,
+  which must remain alive and unchanged while the result is in use.
+- Allocated forms default to `heap_allocator()`. Up to 15 bytes are copied
+  inline without allocation. A 4 KiB stack buffer batches writes before
+  allocating or growing the result. If the first allocation fails, up to 15
+  bytes of the prefix can still be returned inline. If a later growth fails,
+  the existing allocated prefix is returned without the uncommitted batch.
+  The procedure does not retry with a smaller request. If no bytes were
+  produced, the result is empty.
+- Each successful allocation or resize requests exactly the committed length
+  at byte alignment. An allocator must preserve the previous allocation and
+  its contents on failed growth. An unsupported resize stops formatting just
+  like an exhausted allocator. There is no final shrink and formatting never
+  requests an individual free. Release a long result with
+  `free(s, original_allocator)` if the allocator supports individual release.
+  For arenas and other bulk-lifetime allocators, reclaim the backing storage
+  according to their lifetime rules. An arena reset or deinit invalidates long
+  results, but not copies held inline.
 - Input storage and the destination's writable storage must not overlap.
   Valid input and borrowed pointers must remain alive for the synchronous call.
 
@@ -139,17 +156,22 @@ is runtime for both literal and runtime format strings.
 
 ```cpp
 u8 bytes[64];
-auto [line, err] = cx::bprintfn(cx::slice(bytes), "%+06d %s", 42, u"café");
+auto line = cx::bprintfn(cx::slice(bytes), "%+06d %s", 42, u"café");
+auto message = cx::aprintf("Value: %d", 42);  // Short and allocation-free.
 ```
 
-Custom types provide `fmt_value` in the type's own namespace. Custom formatters
-support plain `%v` and report the accepted count plus any error. They must not
-flush, replace or retain the Writer. They are called once per field.
+Custom types provide `fmt_value` in the type's own namespace. The hook supports
+plain `%v`, is called once per field, and returns the number of bytes accepted.
+The supplied Writer is unbuffered and forwards to the destination, so use
+`wprint` or `write_all` rather than relying on `writable` room. The engine
+records the first operational failure, rejects subsequent writes from the hook,
+and stops the outer format when the hook returns. Hooks must not flush, replace,
+or retain the Writer.
 
 ```cpp
 struct Point { i32 x, y; };
 
-fn fmt_value(cx::Writer& w, Point const& p) noexce -> cx::Res<isize, cx::ErrorCode>
+fn fmt_value(cx::Writer& w, Point const& p) noexce -> isize
 {
     return cx::wprintf(w, "(%d,%d)", p.x, p.y);
 }

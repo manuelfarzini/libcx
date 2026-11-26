@@ -8,6 +8,9 @@ for new APIs or changed semantics. Existing code may predate these conventions.
 
 ## Design philosophy
 
+- Pragmatic minimalism is fundamental. Keep common operations simple and ergonomic without
+  hiding costs, ownership, or consequences. Favor predictable behavior and measured performance
+  over speculative safety machinery, boilerplate, and abstraction.
 - Structs describe data and representation; **ordinary operations must be free functions**.
   Keep allocation, ownership, cleanup, and control flow explicit. Do not introduce OOP
   architecture, object-centered or fluent APIs, ordinary member or friend functions,
@@ -24,8 +27,9 @@ for new APIs or changed semantics. Existing code may predate these conventions.
   one-field options objects made only to reduce parameters, and mechanical extraction into
   single-use helpers. Extract when there is meaningful independent value, reuse, clarity,
   or a demonstrable testing benefit; some local duplication is acceptable.
-- Design references are existing libcx patterns (especially `include/libcx/arr/`), Odin's
-  standard library, and the Odin compiler's C++ source. Use for inspiration, not blind copying.
+- Odin is the primary outside reference for architecture, API ergonomics, error handling, and
+  programmer responsibility. Also consult existing libcx patterns (especially `include/libcx/arr/`)
+  and the Odin compiler's C++ source. Apply their lessons in context rather than copying them.
 
 ### Standard-library independence
 
@@ -410,14 +414,11 @@ routine RAII or implicit resource ownership.
 
 ### Preconditions and recoverable failures
 
-Do not turn caller-contract violations or extreme, unrepresentable requests into routine
-recoverable branches merely for defensive programming. State genuine caller preconditions in
-`@req` and check them with `cx_assert` when appropriate. Keep `ErrorCode` handling for actual
-recoverable operational failures, especially allocator failures, and preserve the documented
-failure-state guarantees. Do not add repetitive range/conversion checks when representability
-is a caller precondition; avoid signed/unsigned conversion scaffolding that exists only to
-defend against out-of-contract values. Distinguish this from overflow that can occur in normal
-valid operation and must be prevented to preserve memory safety.
+Use concepts and `with` for straightforward static constraints. Programmers are responsible for
+runtime contracts: state their obligations in `@req` and use `cx_assert` where useful. Do not
+recheck guarantees or turn out-of-contract values into routine recoverable errors merely for
+defense. Prevent overflow possible during valid operation and keep any documented failure
+behavior well-defined when assertions are off.
 
 ### Memory, lifetime, and ownership
 
@@ -461,12 +462,19 @@ do not authorize API changes or impose the same capacity policy on other contain
 
 ### Errors and contracts
 
-Use Go/Odin-style explicit multiple returns: `Res<Ts...>` is a tuple-like result, with
-`ErrorCode` explicitly included where appropriate. Prefer `or_return` and `or_else` over
-repetitive handwritten propagation, following their actual definitions. Do not revive
+Choose how to report failure by its likelihood, consequences, and what callers can usefully do
+about it. A rare failure is not by itself a reason to ignore it. Preserve invariants, ownership,
+and any documented partial progress. Do not hide failures that could corrupt state or cause
+significant unintended behavior.
+
+Return a value directly when a status adds no useful decision, including a partial result when
+appropriate. Document what an incomplete result means and whether callers can distinguish it.
+Use Go/Odin-style `ErrorCode` and `Res<Ts...>` when callers can act on failure, especially for
+primitive I/O and allocation. Do not add codes or propagate them through layers without a
+purpose. Prefer `or_return` and `or_else` when they clarify propagation. Do not revive
 `ResultPair`/error-pointer or invent another error framework without approval.
 
-- `ErrorCode` / `Res`: recoverable failures, meaningful in release builds.
+- `ErrorCode` / `Res`: explicit status where useful to a caller, meaningful in release builds.
 - `cx_assert`: soft debug check for unchecked caller contracts or expected internal
   invariants; may disappear in release. Distinguish incoming caller obligations from internal
   consistency checks and postconditions.

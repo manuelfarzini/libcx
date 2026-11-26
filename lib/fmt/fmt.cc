@@ -1,8 +1,7 @@
 #include "number.hh"
 #include "../str/storage.hh"
 
-#include "libcx/arr/dynamic_array.hh"
-#include "libcx/io/error.hh"
+#include "libcx/conf/prelude.hh"
 #include "libcx/io/file_stream.hh"
 
 namespace cx {
@@ -30,40 +29,43 @@ struct FmtOutput
     isize    done;
 };
 
-priv fn _emit(FmtOutput& out, readptr bytes, isize n) noexce -> ErrorCode
+priv fn _emit(FmtOutput& out, readptr bytes, isize n) noexce -> b32
 {
+    cx_assert(n <= ISIZE_MAX - out.done);
     if (n > ISIZE_MAX - out.done) {
-        return FmtErr_TooLarge;
+        return false;
     }
     auto [written, err] = write_all(out.w, bytes, n);
     out.done += written;
-    return err;
+    return !err;
 }
 
-priv fn _repeat(FmtOutput& out, char byte, isize n) noexce -> ErrorCode
+priv fn _repeat(FmtOutput& out, char byte, isize n) noexce -> b32
 {
     if (n == 0) {
-        return none;
+        return true;
     }
+    cx_assert(n <= ISIZE_MAX - out.done);
     if (n > ISIZE_MAX - out.done) {
-        return FmtErr_TooLarge;
+        return false;
     }
     auto room = writable(out.w);
     if (n <= room.len) {
         ::memset(room.ptr, byte, n);
         commit(out.w, n);
         out.done += n;
-        return none;
+        return true;
     }
     char block[128];
     ::memset(block, byte, n < 128 ? n : 128);
     while (n != 0) {
         isize part = n < 128 ? n : 128;
-        ErrorCode err = _emit(out, block, part)
-            or_return err;
+        if (!_emit(out, block, part)) {
+            return false;
+        }
         n -= part;
     }
-    return none;
+    return true;
 }
 
 priv fn _padding(FmtSpec spec, isize extent) noexce -> isize
@@ -79,32 +81,25 @@ priv fn _sign(FmtSpec spec, b32 negative) noexce -> char
 priv fn _number(
     FmtOutput& out, FmtSpec spec, char const* prefix, isize prefix_len,
     char const* digits, isize n, isize zeros
-) noexce -> ErrorCode {
+) noexce -> b32 {
     isize pad = _padding(spec, prefix_len + n + zeros);
-    ErrorCode err = none;
-    if ((spec.flags & (FmtFlag_Left | FmtFlag_Zero)) == 0) {
-        err = _repeat(out, ' ', pad)
-            or_return err;
+    if ((spec.flags & (FmtFlag_Left | FmtFlag_Zero)) == 0 && !_repeat(out, ' ', pad)) {
+        return false;
     }
-    if (prefix_len != 0) {
-        err = _emit(out, prefix, prefix_len)
-            or_return err;
+    if (prefix_len != 0 && !_emit(out, prefix, prefix_len)) {
+        return false;
     }
     if ((spec.flags & (FmtFlag_Left | FmtFlag_Zero)) == FmtFlag_Zero) {
         zeros += pad;
     }
-    err = _repeat(out, '0', zeros)
-        or_return err;
-    err = _emit(out, digits, n)
-        or_return err;
-    if (spec.flags & FmtFlag_Left) {
-        return _repeat(out, ' ', pad);
+    if (!_repeat(out, '0', zeros) || !_emit(out, digits, n)) {
+        return false;
     }
-    return none;
+    return !(spec.flags & FmtFlag_Left) || _repeat(out, ' ', pad);
 }
 
 // The power-of-two bases use shifts; decimal consumes two digits at a time for u64.
-priv fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> ErrorCode
+priv fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> b32
 {
     b32 pointer = spec.verb == 'p';
     i32 shift = 0;
@@ -116,8 +111,10 @@ priv fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -
         case 'p': shift = 4; break;
         default: break;
     }
-    if ((spec.flags & FmtFlag_Alt) && shift == 0) {
-        return FmtErr_ArgumentMismatch;
+    b32 valid = !(spec.flags & FmtFlag_Alt) || shift != 0;
+    cx_assert(valid);
+    if (!valid) {
+        return false;
     }
 #if CX_COMPILER_CLANG || CX_COMPILER_GCC
     if (shift == 0 && spec.width == 0 && spec.precision < 0 && spec.flags == 0 && n <= U64_MAX) {
@@ -132,7 +129,7 @@ priv fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -
             _decimal64(dst + size, u64(n));
             commit(out.w, size);
             out.done += size;
-            return none;
+            return true;
         }
     }
 #endif
@@ -181,7 +178,7 @@ priv fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -
 
 inln priv fn _emit_real(
     FmtOutput& out, FmtSpec spec, char const* digits, isize n, b32 negative
-) noexce -> ErrorCode {
+) noexce -> b32 {
     if (digits[0] >= 'A') {
         spec.flags &= ~FmtFlag_Zero;
     }
@@ -189,7 +186,7 @@ inln priv fn _emit_real(
     return _number(out, spec, &sign, sign != 0, digits, n, 0);
 }
 
-noinln priv fn _real_long(FmtOutput& out, FmtSpec spec, f64 real, i32 prec) noexce -> ErrorCode
+noinln priv fn _real_long(FmtOutput& out, FmtSpec spec, f64 real, i32 prec) noexce -> b32
 {
     char buf[FMT_FLOAT_CAP];
     auto [n, negative] = cx__float_digits(
@@ -198,7 +195,7 @@ noinln priv fn _real_long(FmtOutput& out, FmtSpec spec, f64 real, i32 prec) noex
     return _emit_real(out, spec, buf, n, negative);
 }
 
-priv fn _real(FmtOutput& out, FmtSpec spec, f64 real) noexce -> ErrorCode
+priv fn _real(FmtOutput& out, FmtSpec spec, f64 real) noexce -> b32
 {
     i32 prec = spec.precision < 0 ? 6 : spec.precision;
 #if CX_HAS_INT128
@@ -265,9 +262,8 @@ inln priv fn _ascii_prefix(u8 const* bytes, isize n) noexce -> isize
     return i;
 }
 
-priv fn _text8(
-    FmtOutput& out, FmtSpec spec, u8 const* bytes, isize n
-) noexce -> ErrorCode {
+priv fn _text8(FmtOutput& out, FmtSpec spec, u8 const* bytes, isize n) noexce -> b32
+{
     isize pad = 0;
     if (spec.width != 0 || spec.precision >= 0) {
         isize end = 0;
@@ -279,10 +275,8 @@ priv fn _text8(
         n = end;
         pad = _padding(spec, runes);
     }
-    ErrorCode err = none;
-    if ((spec.flags & FmtFlag_Left) == 0) {
-        err = _repeat(out, ' ', pad)
-            or_return err;
+    if ((spec.flags & FmtFlag_Left) == 0 && !_repeat(out, ' ', pad)) {
+        return false;
     }
     isize start = 0;
     for (isize i = 0; i < n;) {
@@ -292,22 +286,20 @@ priv fn _text8(
         }
         auto [r, width] = _decode_utf8(bytes + i, n - i);
         if (r == 0xfffd && width == 1) {
-            err = _emit(out, bytes + start, i - start)
-                or_return err;
-            err = _emit(out, "\xef\xbf\xbd", 3)
-                or_return err;
+            if (!_emit(out, bytes + start, i - start) || !_emit(out, "\xef\xbf\xbd", 3)) {
+                return false;
+            }
             start = i + 1;
         }
         i += width;
     }
-    if (start != n) {
-        err = _emit(out, bytes + start, n - start)
-            or_return err;
+    if (start != n && !_emit(out, bytes + start, n - start)) {
+        return false;
     }
-    return (spec.flags & FmtFlag_Left) ? _repeat(out, ' ', pad) : none;
+    return !(spec.flags & FmtFlag_Left) || _repeat(out, ' ', pad);
 }
 
-priv fn _text16(FmtOutput& out, FmtSpec spec, str16 const& s) noexce -> ErrorCode
+priv fn _text16(FmtOutput& out, FmtSpec spec, str16 const& s) noexce -> b32
 {
     isize n = len(s);
     auto bytes = _str_storage(s);
@@ -322,47 +314,73 @@ priv fn _text16(FmtOutput& out, FmtSpec spec, str16 const& s) noexce -> ErrorCod
         n = end;
         pad = _padding(spec, runes);
     }
-    ErrorCode err = none;
-    if ((spec.flags & FmtFlag_Left) == 0) {
-        err = _repeat(out, ' ', pad)
-            or_return err;
+    if ((spec.flags & FmtFlag_Left) == 0 && !_repeat(out, ' ', pad)) {
+        return false;
     }
     u8 chunk[256];
     isize used = 0;
     for (isize i = 0; i < n;) {
         if (used > isize(sizeof(chunk)) - 4) {
-            err = _emit(out, chunk, used)
-                or_return err;
+            if (!_emit(out, chunk, used)) {
+                return false;
+            }
             used = 0;
         }
         auto [r, width] = _decode_utf16(bytes + i * 2, n - i);
         used += _encode_rune(chunk + used, r);
         i += width;
     }
-    err = _emit(out, chunk, used)
-        or_return err;
-    return (spec.flags & FmtFlag_Left) ? _repeat(out, ' ', pad) : none;
+    return _emit(out, chunk, used) && (!(spec.flags & FmtFlag_Left) || _repeat(out, ' ', pad));
 }
 
-priv fn _rune(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> ErrorCode
+priv fn _rune(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> b32
 {
-    if (!_text_flags(spec) || spec.precision >= 0) {
-        return FmtErr_ArgumentMismatch;
+    b32 valid = _text_flags(spec) && spec.precision < 0;
+    cx_assert(valid);
+    if (!valid) {
+        return false;
     }
     u8 bytes[4];
     isize size = _encode_rune(bytes, negative || n > 0x10ffff ? 0xfffd : Rune(n));
     return _text8(out, spec, bytes, size);
 }
 
-priv fn _boolean(FmtOutput& out, FmtSpec spec, b32 value) noexce -> ErrorCode
+priv fn _boolean(FmtOutput& out, FmtSpec spec, b32 value) noexce -> b32
 {
-    if (!_text_flags(spec) || spec.precision >= 0) {
-        return FmtErr_ArgumentMismatch;
+    b32 valid = _text_flags(spec) && spec.precision < 0;
+    cx_assert(valid);
+    if (!valid) {
+        return false;
     }
     return _text8(out, spec, cast(u8 const*, value ? "true" : "false"), value ? 4 : 5);
 }
 
-priv fn _render(FmtOutput& out, FmtSpec spec, FmtArg const& arg) noexce -> ErrorCode
+struct FmtCustomSink
+{
+    FmtOutput&  out;
+    ErrorCode   err;
+};
+
+// Latch the first interruption even if the hook ignores the result of a write.
+priv fn _custom_write(mutaptr data, readptr src, isize size) noexce -> Res<isize, ErrorCode>
+{
+    auto& sink = *cast(FmtCustomSink*, data);
+    if (sink.err) {
+        return {0, sink.err};
+    }
+    auto& out = sink.out;
+    cx_assert(size <= ISIZE_MAX - out.done);
+    if (size > ISIZE_MAX - out.done) {
+        sink.err = Err_InvalidArg;
+        return {0, sink.err};
+    }
+    auto [n, err] = write(out.w, src, size);
+    out.done += n;
+    sink.err = err;
+    return {n, err};
+}
+
+priv fn _render(FmtOutput& out, FmtSpec spec, FmtArg const& arg) noexce -> b32
 {
     char verb = spec.verb;
     switch (arg.kind) {
@@ -453,36 +471,33 @@ priv fn _render(FmtOutput& out, FmtSpec spec, FmtArg const& arg) noexce -> Error
             if (verb == 'v' && spec.width == 0 && spec.precision < 0 && _text_flags(spec) &&
                 spec.flags == 0)
             {
-                auto [n, err] = arg.value.custom.call(out.w, arg.value.custom.value);
-                cx_assert(n >= 0);
-                if (n > ISIZE_MAX - out.done) {
-                    return err ? err : FmtErr_TooLarge;
-                }
-                out.done += n;
-                return err;
+                FmtCustomSink sink{out, none};
+                auto proxy = writer(_custom_write, &sink);
+                [[maybe_unused]] isize start = out.done;
+                [[maybe_unused]] isize n = arg.value.custom.call(proxy, arg.value.custom.value);
+                cx_assert(n == out.done - start);
+                return !sink.err;
             }
             break;
-        case FmtKind_Unsupported:
-            return FmtErr_Unsupported;
     }
-    return FmtErr_ArgumentMismatch;
+    cx_assert(false && "Unsupported verb, flags, or argument for this formatting field");
+    return false;
 }
 
-priv fn _parse_number(u8 const* text, isize n, isize& i, isize max)
-    noexce -> Res<isize, ErrorCode>
+priv fn _parse_number(u8 const* text, isize n, isize& i, isize max) noexce -> isize
 {
     isize value = 0;
     while (i < n && text[i] >= '0' && text[i] <= '9') {
         isize digit = text[i++] - '0';
         if (value > (max - digit) / 10) {
-            return {0, FmtErr_InvalidFormat};
+            return -1;
         }
         value = value * 10 + digit;
     }
-    return {value, none};
+    return value;
 }
 
-priv fn _parse(u8 const* text, isize n, isize& i) noexce -> Res<FmtSpec, ErrorCode>
+priv fn _parse(u8 const* text, isize n, isize& i) noexce -> FmtSpec
 {
     FmtSpec spec{0, -1, 0, 0, 0};
     while (i < n) {
@@ -502,57 +517,33 @@ priv fn _parse(u8 const* text, isize n, isize& i) noexce -> Res<FmtSpec, ErrorCo
         }
         ++i;
     }
-    auto [width, err] = _parse_number(text, n, i, ISIZE_MAX)
-        or_return {spec, err};
-    spec.width = width;
+    spec.width = _parse_number(text, n, i, ISIZE_MAX);
+    if (spec.width < 0) {
+        return spec;
+    }
     if (i < n && text[i] == '.') {
         ++i;
-        auto [p, precision_err] = _parse_number(text, n, i, FMT_MAX_PRECISION);
-        if (precision_err) {
-            return {spec, precision_err};
+        isize p = _parse_number(text, n, i, FMT_MAX_PRECISION);
+        if (p < 0) {
+            return spec;
         }
         spec.precision = i32(p);
     }
-    if (i == n) {
-        return {spec, FmtErr_InvalidFormat};
+    if (i < n) {
+        spec.verb = char(text[i++]);
     }
-    spec.verb = char(text[i++]);
-    switch (spec.verb) {
-        case 'v':
-        case 'd':
-        case 'b':
-        case 'o':
-        case 'x':
-        case 'X':
-        case 'f':
-        case 'F':
-        case 'e':
-        case 'E':
-        case 'g':
-        case 'G':
-        case 's':
-        case 'p':
-        case 't':
-        case 'c':
-            return {spec, none};
-        default:
-            return {spec, FmtErr_InvalidFormat};
-    }
+    return spec;
 }
 
-proc cx__format(
-    Writer& w, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<isize, ErrorCode> {
-    FmtOutput out{w, 0};
+priv fn _format(
+    FmtOutput& out, str8 const* pattern, Slice<FmtArg const> args, b32 newline
+) noexce -> b32 {
     cons FmtSpec plain{0, -1, 0, 0, 'v'};
     if (pattern == null) {
         for (isize i = 0; i < args.len; ++i) {
-            if (i != 0) {
-                ErrorCode err = _emit(out, " ", 1)
-                    or_return {out.done, err};
+            if ((i != 0 && !_emit(out, " ", 1)) || !_render(out, plain, args.ptr[i])) {
+                return false;
             }
-            ErrorCode err = _render(out, plain, args.ptr[i])
-                or_return {out.done, err};
         }
     } else {
         auto text = _str_storage(*pattern);
@@ -563,93 +554,114 @@ proc cx__format(
             while (i < n && text[i] != '%') {
                 ++i;
             }
-            if (i != start) {
-                ErrorCode err = _text8(out, plain, text + start, i - start)
-                    or_return {out.done, err};
+            if (i != start && !_text8(out, plain, text + start, i - start)) {
+                return false;
             }
             if (i == n) {
                 break;
             }
             ++i;
             if (i < n && text[i] == '%') {
-                ErrorCode err = _emit(out, "%", 1)
-                    or_return {out.done, err};
+                if (!_emit(out, "%", 1)) {
+                    return false;
+                }
                 ++i;
             } else {
-                auto [spec, err] = _parse(text, n, i)
-                    or_return {out.done, err};
-                if (arg == args.len) {
-                    return {out.done, FmtErr_ArgumentMismatch};
+                auto spec = _parse(text, n, i);
+                cx_assert(spec.verb != 0 && arg < args.len);
+                if (!spec.verb || arg == args.len || !_render(out, spec, args.ptr[arg++])) {
+                    return false;
                 }
-                err = _render(out, spec, args.ptr[arg++])
-                    or_return {out.done, err};
             }
         }
+        cx_assert(arg == args.len);
         if (arg != args.len) {
-            return {out.done, FmtErr_ArgumentMismatch};
+            return false;
         }
     }
-    if (newline) {
-        ErrorCode err = _emit(out, "\n", 1)
-            or_return {out.done, err};
+    return !newline || _emit(out, "\n", 1);
+}
+
+proc cx__format(
+    Writer& w, str8 const* pattern, Slice<FmtArg const> args, b32 newline
+) noexce -> isize {
+    FmtOutput out{w, 0};
+    if (!_format(out, pattern, args, newline) && w.call == _custom_write) {
+        auto& sink = *cast(FmtCustomSink*, w.data);
+        if (!sink.err) {
+            sink.err = Err_InvalidArg;
+        }
     }
-    return {out.done, none};
+    return out.done;
 }
 
 proc cx__format(
     FmtFile target, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<isize, ErrorCode> {
+) noexce -> isize {
     u8 scratch[1024];
-    FileWriter out;
-    init_file_writer(out, target.io, target.file, slice(scratch));
-    auto [n, err] = cx__format(out.writer, pattern, args, newline)
-        or_return {n - out.writer.len, err};
-    err = flush(out.writer);
-    return {n - out.writer.len, err};
+    FileWriter file;
+    init_file_writer(file, target.io, target.file, slice(scratch));
+    FmtOutput out{file.writer, 0};
+    if (_format(out, pattern, args, newline)) {
+        // Whether or not the drain finishes, len is the suffix the backend did not accept.
+        flush(file.writer);
+    }
+    return out.done - file.writer.len;
 }
 
 proc cx__format(
     Io io, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<isize, ErrorCode> {
+) noexce -> isize {
     auto [file, err] = standard_file(io, FileStandard_Output)
-        or_return {0, err};
+        or_return 0;
     return cx__format(FmtFile{io, file}, pattern, args, newline);
 }
 
 proc cx__format(
     Slice<u8> buf, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<str8, ErrorCode> {
+) noexce -> str8 {
     auto w = memory_writer(buf);
-    auto [n, err] = cx__format(w, pattern, args, newline);
-    return {str8_from(buf.ptr, n), err};
+    FmtOutput out{w, 0};
+    _format(out, pattern, args, newline);
+    return str8_from(buf.ptr, w.len);
 }
 
 struct FmtBuilder
 {
-    DynamicArray<u8>  dynamic;
-    isize             len;
-    u8                small[15];
+    Allocator  alc;
+    u8*        buf;
+    isize      len;
+    b32        failed;
+    u8         small[15];
 };
 
 priv fn _append_bytes(mutaptr data, readptr src, isize n) noexce -> Res<isize, ErrorCode>
 {
     auto& b = *cast(FmtBuilder*, data);
-    if (n > ISIZE_MAX - b.len) {
-        return {0, FmtErr_TooLarge};
-    }
     isize total = b.len + n;
     if (total <= isize(sizeof(b.small))) {
         mem_move(b.small + b.len, src, n);
     } else {
-        auto& arr = b.dynamic;
-        b32 first = arr.buf == null;
-        ErrorCode err = reserve(arr, total)
-            or_return {0, err};
-        if (first && b.len != 0) {
-            mem_move(arr.buf, b.small, b.len);
+        // Keep the logical allocation extent equal to the committed length.
+        auto [ptr, err] = mem_resize(b.alc, b.buf, b.len, total, align_of(u8), AllocFlag_None)
+            or_else {
+                b.failed = true;
+                if (b.buf != null) {
+                    return {0, err};
+                }
+                // A failed promotion can still return an inline prefix of this write.
+                isize room = isize(sizeof(b.small)) - b.len;
+                if (room != 0) {
+                    mem_move(b.small + b.len, src, room);
+                    b.len += room;
+                }
+                return {room, err};
+            }
+        if (b.buf == null && b.len != 0) {
+            mem_move(ptr, b.small, b.len);
         }
-        mem_move(arr.buf + b.len, src, n);
-        arr.len = total;
+        b.buf = byteptr(ptr);
+        mem_move(b.buf + b.len, src, n);
     }
     b.len = total;
     return {n, none};
@@ -657,26 +669,20 @@ priv fn _append_bytes(mutaptr data, readptr src, isize n) noexce -> Res<isize, E
 
 proc cx__format(
     Allocator a, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<str8, ErrorCode> {
-    FmtBuilder b{{null, 0, 0, a}, 0, {}};
-    auto w = writer(_append_bytes, &b);
-    auto [n, err] = cx__format(w, pattern, args, newline);
-    auto& arr = b.dynamic;
-    if (!err && arr.buf == null) {
-        return {str8_from(b.small, n), none};
+) noexce -> str8 {
+    FmtBuilder b{a, null, 0, false, {}};
+    // Batch small writes so each field need not trigger an exact-size resize.
+    u8 scratch[4096];
+    auto w = writer(_append_bytes, &b, slice(scratch));
+    FmtOutput out{w, 0};
+    _format(out, pattern, args, newline);
+    if (b.len == 0 && w.len <= isize(sizeof(b.small))) {
+        return str8_from(scratch, w.len);
     }
-    if (!err) {
-        err = shrink(arr);
-        if (!err) {
-            cx_assert(arr.cap == n);
-            return {str8_from(arr.buf, n), none};
-        }
+    if (!b.failed) {
+        flush(w);
     }
-    if (arr.buf != null) {
-        ErrorCode release = mem_free(a, arr.buf, arr.cap, align_of(u8)).e1;
-        cx_assert_hard(!release, "Formatting allocator must release scratch storage");
-    }
-    return {str8{}, err};
+    return str8_from(b.buf == null ? b.small : b.buf, b.len);
 }
 
 }  // namespace fmt

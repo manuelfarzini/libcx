@@ -16,15 +16,9 @@
 #include "libcx/trait/qualifier.hh"
 #include "libcx/trait/relation.hh"
 #include "libcx/trait/types.hh"
-#include "libcx/uti/tuple.hh"
 
 namespace cx {
 inline namespace fmt {
-
-onedef cons ErrorCode FmtErr_InvalidFormat      = 17;
-onedef cons ErrorCode FmtErr_ArgumentMismatch   = 18;
-onedef cons ErrorCode FmtErr_Unsupported        = 19;
-onedef cons ErrorCode FmtErr_TooLarge            = 20;
 
 /** Makes a `Rune` argument print as a Unicode scalar rather than as an integer. **/
 struct FmtRune
@@ -46,7 +40,6 @@ using FmtUInt = u64;
 
 enum FmtKind : u8
 {
-    FmtKind_Unsupported,
     FmtKind_Integer,
     FmtKind_Bool,
     FmtKind_Rune,
@@ -61,7 +54,7 @@ enum FmtKind : u8
     FmtKind_Custom,
 };
 
-using FmtCustomProc = proc (*)(Writer&, readptr) noexce -> Res<isize, ErrorCode>;
+using FmtCustomProc = proc (*)(Writer&, readptr) noexce -> isize;
 
 struct FmtCustom
 {
@@ -86,14 +79,14 @@ struct FmtArg
     FmtValue  value;
 };
 
-/** A custom formatter is found by ADL as `fmt_value(Writer&, T const&)`. **/
+/** Finds a custom `fmt_value(Writer&, T const&)` that returns the accepted byte count. **/
 template<typename T>
 concept CustomFormattable = requires (Writer& w, T const& value) {
-    { fmt_value(w, value) } noexce -> SameAs<Res<isize, ErrorCode>>;
+    { fmt_value(w, value) } noexce -> SameAs<isize>;
 };
 
 template<CustomFormattable T>
-CX_HIDE fn cx__fmt_custom(Writer& w, readptr p) noexce -> Res<isize, ErrorCode>
+CX_HIDE fn cx__fmt_custom(Writer& w, readptr p) noexce -> isize
 {
     return fmt_value(w, *cast(T const*, p));
 }
@@ -147,7 +140,7 @@ inln CX_HIDE fn cx__fmt_arg(T const& v) noexce -> FmtArg
     } else if constexpr (CustomFormattable<T>) {
         return {FmtKind_Custom, false, {.custom = {__builtin_addressof(v), cx__fmt_custom<T>}}};
     } else {
-        return {};
+        static_assert(false, "Unsupported formatting argument. Provide fmt_value.");
     }
 }
 
@@ -159,19 +152,19 @@ struct FmtFile
 
 CX_HIDE proc cx__format(
     Writer& w, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<isize, ErrorCode>;
+) noexce -> isize;
 CX_HIDE proc cx__format(
     FmtFile target, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<isize, ErrorCode>;
+) noexce -> isize;
 CX_HIDE proc cx__format(
     Io io, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<isize, ErrorCode>;
+) noexce -> isize;
 CX_HIDE proc cx__format(
     Slice<u8> buf, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<str8, ErrorCode>;
+) noexce -> str8;
 CX_HIDE proc cx__format(
     Allocator a, str8 const* pattern, Slice<FmtArg const> args, b32 newline
-) noexce -> Res<str8, ErrorCode>;
+) noexce -> str8;
 
 template<typename T>
 concept FmtPattern = requires (T const& src) { str8_from(src); };
@@ -191,32 +184,36 @@ inln CX_HIDE fn cx__format_values(
 /**
     `print` families use one ASCII space between adjacent arguments and `%v` for each value.
     `printf` families use `%[flags][width][.precision]verb` fields. `%%` writes `%`.
-    For grammar, type rules, error and ownership contracts, see `FMT.md`.
+    @req
+    - The pattern and arguments match the grammar and type rules in `FMT.md`.
+    - The output size [B] fits in `isize`. Input does not overlap writable output storage.
+    @ret
+    - The accepted byte count or the resulting string. Either can describe partial output.
+    @inf
+    - An `n` suffix appends LF only if the body completes. See `FMT.md` for ownership.
 **/
-#define CX__FMT_FAMILY(Print, PrintN, PrintF, PrintFN, Target, Result)                \
-    template<typename... Ts>                                                          \
-    inln fn Print(Target dest, Ts const&... values) noexce -> Res<Result, ErrorCode>  \
-    {                                                                                 \
-        return cx__format_values(dest, null, false, values...);                       \
-    }                                                                                 \
-    template<typename... Ts>                                                          \
-    inln fn PrintN(Target dest, Ts const&... values) noexce -> Res<Result, ErrorCode> \
-    {                                                                                 \
-        return cx__format_values(dest, null, true, values...);                        \
-    }                                                                                 \
-    template<FmtPattern F, typename... Ts>                                            \
-    inln fn PrintF(                                                                   \
-        Target dest, F const& fmt_src, Ts const&... values                            \
-    ) noexce -> Res<Result, ErrorCode> {                                              \
-        auto pattern = str8_from(fmt_src);                                            \
-        return cx__format_values(dest, &pattern, false, values...);                   \
-    }                                                                                 \
-    template<FmtPattern F, typename... Ts>                                            \
-    inln fn PrintFN(                                                                  \
-        Target dest, F const& fmt_src, Ts const&... values                            \
-    ) noexce -> Res<Result, ErrorCode> {                                              \
-        auto pattern = str8_from(fmt_src);                                            \
-        return cx__format_values(dest, &pattern, true, values...);                    \
+#define CX__FMT_FAMILY(Print, PrintN, PrintF, PrintFN, Target, Result)                   \
+    template<typename... Ts>                                                             \
+    inln fn Print(Target dest, Ts const&... values) noexce -> Result                     \
+    {                                                                                    \
+        return cx__format_values(dest, null, false, values...);                          \
+    }                                                                                    \
+    template<typename... Ts>                                                             \
+    inln fn PrintN(Target dest, Ts const&... values) noexce -> Result                    \
+    {                                                                                    \
+        return cx__format_values(dest, null, true, values...);                           \
+    }                                                                                    \
+    template<FmtPattern F, typename... Ts>                                               \
+    inln fn PrintF(Target dest, F const& fmt_src, Ts const&... values) noexce -> Result  \
+    {                                                                                    \
+        auto pattern = str8_from(fmt_src);                                               \
+        return cx__format_values(dest, &pattern, false, values...);                      \
+    }                                                                                    \
+    template<FmtPattern F, typename... Ts>                                               \
+    inln fn PrintFN(Target dest, F const& fmt_src, Ts const&... values) noexce -> Result \
+    {                                                                                    \
+        auto pattern = str8_from(fmt_src);                                               \
+        return cx__format_values(dest, &pattern, true, values...);                       \
     }
 
 CX__FMT_FAMILY(wprint, wprintn, wprintf, wprintfn, Writer&, isize)
@@ -227,57 +224,55 @@ CX__FMT_FAMILY(aprint, aprintn, aprintf, aprintfn, Allocator, str8)
 #undef CX__FMT_FAMILY
 
 template<typename... Ts>
-inln fn fprint(Io io, File file, Ts const&... values) noexce -> Res<isize, ErrorCode>
+inln fn fprint(Io io, File file, Ts const&... values) noexce -> isize
 {
     FmtFile dest{io, file};
     return cx__format_values(dest, null, false, values...);
 }
 
 template<typename... Ts>
-inln fn fprintn(Io io, File file, Ts const&... values) noexce -> Res<isize, ErrorCode>
+inln fn fprintn(Io io, File file, Ts const&... values) noexce -> isize
 {
     FmtFile dest{io, file};
     return cx__format_values(dest, null, true, values...);
 }
 
 template<FmtPattern F, typename... Ts>
-inln fn fprintf(
-    Io io, File file, F const& fmt_src, Ts const&... values
-) noexce -> Res<isize, ErrorCode> {
+inln fn fprintf(Io io, File file, F const& fmt_src, Ts const&... values) noexce -> isize
+{
     FmtFile dest{io, file};
     auto pattern = str8_from(fmt_src);
     return cx__format_values(dest, &pattern, false, values...);
 }
 
 template<FmtPattern F, typename... Ts>
-inln fn fprintfn(
-    Io io, File file, F const& fmt_src, Ts const&... values
-) noexce -> Res<isize, ErrorCode> {
+inln fn fprintfn(Io io, File file, F const& fmt_src, Ts const&... values) noexce -> isize
+{
     FmtFile dest{io, file};
     auto pattern = str8_from(fmt_src);
     return cx__format_values(dest, &pattern, true, values...);
 }
 
 template<typename... Ts>
-inln fn aprint(Ts const&... values) noexce -> Res<str8, ErrorCode>
+inln fn aprint(Ts const&... values) noexce -> str8
 {
     return aprint(heap_allocator(), values...);
 }
 
 template<typename... Ts>
-inln fn aprintn(Ts const&... values) noexce -> Res<str8, ErrorCode>
+inln fn aprintn(Ts const&... values) noexce -> str8
 {
     return aprintn(heap_allocator(), values...);
 }
 
 template<FmtPattern F, typename... Ts>
-inln fn aprintf(F const& fmt_src, Ts const&... values) noexce -> Res<str8, ErrorCode>
+inln fn aprintf(F const& fmt_src, Ts const&... values) noexce -> str8
 {
     return aprintf(heap_allocator(), fmt_src, values...);
 }
 
 template<FmtPattern F, typename... Ts>
-inln fn aprintfn(F const& fmt_src, Ts const&... values) noexce -> Res<str8, ErrorCode>
+inln fn aprintfn(F const& fmt_src, Ts const&... values) noexce -> str8
 {
     return aprintfn(heap_allocator(), fmt_src, values...);
 }
