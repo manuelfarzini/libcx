@@ -14,9 +14,9 @@
 namespace cx {
 inline namespace mem {
 
-onedef cons u32 AllocFlags_None     = 0;
-onedef cons u32 AllocFlags_Zero     = BIT<0>;
-onedef cons u32 AllocFlags_Default  = AllocFlags_Zero;
+odef cons u32 AllocFlags_None     = 0;
+odef cons u32 AllocFlags_Zero     = BIT<0>;
+odef cons u32 AllocFlags_Default  = AllocFlags_Zero;
 // Allocator contract
 
 template<typename Alc> concept SomeAllocator = requires(Alc& alc, mutaptr old_ptr, isize old_size, isize new_size,

@@ -8,6 +8,7 @@
 #include "libcx/conf/prelude.hh"
 #include "libcx/conf/type.hh"
 #include "libcx/mem/allocator.hh"
+#include "libcx/str/decode.hh"
 #include "libcx/str/zero_string.hh"
 #include "libcx/trait/qualifier.hh"
 #include "libcx/trait/relation.hh"
@@ -27,18 +28,19 @@ static_assert(same_as<u8, unsigned char> && sizeof(u16) == 2 && sizeof(char16_t)
 /**
     An immutable length-delimited UTF-8 byte sequence. Construction does not validate UTF-8.
     @rep
-    - Short: bytes 0–14 hold up to 15 code units. Byte 15 holds the length.
-    - Long: bytes 0–7 hold a `mutaptr`. Bytes 8–15 hold the length with bit 63 set.
+    - `ptr`: the first code unit.
+    - `num`: the length in code units.
     @inv
-    - The representation is opaque. Zero initialization produces the empty string.
+    - `num` is nonnegative. `ptr` addresses `num` readable bytes when `num` is positive.
     @inf
-    - Short strings copy by value. Long strings alias their storage when copied.
-    - A long result from `str8_from` borrows. A clone or allocated format result is owned.
+    - Copies alias the same storage. `str8_from` borrows. A clone or allocated format result
+      owns its storage through the supplied allocator.
     - Do not modify the bytes through an alias during use. No terminator is required.
 **/
 struct str8
 {
-    align_as(mutaptr) u8 rep[16];
+    u8 const*  ptr;
+    isize      num;
 
     /** Returns code unit `i`. The index must be in `[0, len(*this))`. **/
     inln fn operator[](isize i) const noexce -> u8;
@@ -47,16 +49,17 @@ struct str8
 /**
     An immutable UTF-16 code-unit sequence. Construction does not validate UTF-16.
     @rep
-    - Short: units 0–6 hold up to seven code units. Unit 7 holds the length.
-    - Long: the same pointer and tagged-length byte layout as `str8`, with length in code units.
+    - `ptr`: the byte address of the first little-endian code unit.
+    - `num`: the length in 16-bit code units.
     @inv
-    - The representation is opaque. Zero initialization produces the empty string.
+    - `num` is in `[0, ISIZE_MAX / 2]`. `ptr` addresses `num * 2` readable bytes if nonempty.
     @inf
     - The ownership, aliasing and termination rules are the same as for `str8`.
 **/
 struct str16
 {
-    align_as(mutaptr) u16 rep[8];
+    u8 const*  ptr;
+    isize      num;
 
     /** Returns code unit `i`. The index must be in `[0, len(*this))`. **/
     inln fn operator[](isize i) const noexce -> u16;
@@ -104,69 +107,30 @@ inln fn len(cstr16 s) noexce -> isize
 
 inln fn len(str8 const& s) noexce -> isize
 {
-    if (s.rep[15] < 0x80) {
-        return s.rep[15];
-    }
-    u64 n;
-    ::memcpy(&n, s.rep + 8, sizeof(n));
-    return isize(n & u64(ISIZE_MAX));
+    return s.num;
 }
 
 inln fn len(str16 const& s) noexce -> isize
 {
-    if (s.rep[7] < 0x8000) {
-        return s.rep[7];
-    }
-    u64 n;
-    ::memcpy(&n, s.rep + 4, sizeof(n));
-    return isize(n & u64(ISIZE_MAX));
+    return s.num;
 }
 
 inln fn str8::operator[](isize i) const noexce -> u8
 {
     cx_assert(i >= 0 && i < len(*this));
-    if (rep[15] < 0x80) {
-        return rep[i];
-    }
-    mutaptr ptr;
-    ::memcpy(&ptr, rep, sizeof(ptr));
-    return byteptr(ptr)[i];
+    return ptr[i];
 }
 
 inln fn str16::operator[](isize i) const noexce -> u16
 {
     cx_assert(i >= 0 && i < len(*this));
-    if (rep[7] < 0x8000) {
-        return rep[i];
-    }
-    mutaptr ptr;
-    ::memcpy(&ptr, rep, sizeof(ptr));
     u16 unit;
-    ::memcpy(&unit, byteptr(ptr) + i * 2, sizeof(unit));
+    ::memcpy(&unit, ptr + i * 2, sizeof(unit));
     return unit;
 }
 
-// Copy only accessible bytes. Fixed widths avoid a variable-sized copy on the SSO path.
-inln CX_HIDE fn cx__str_copy_short(mutaptr dst, readptr src, isize n) noexce -> void
-{
-    auto to = byteptr(dst);
-    auto from = cast(u8 const*, src);
-    if (n >= 8) {
-        ::memcpy(to, from, 8);
-        ::memcpy(to + n - 8, from + n - 8, 8);
-    } else if (n >= 4) {
-        ::memcpy(to, from, 4);
-        ::memcpy(to + n - 4, from + n - 4, 4);
-    } else if (n >= 2) {
-        ::memcpy(to, from, 2);
-        to[n - 1] = from[n - 1];
-    } else if (n == 1) {
-        to[0] = from[0];
-    }
-}
-
 /**
-    Copies up to 15 bytes inline. Borrows longer input without copying it.
+    Borrows a sequence of UTF-8 code units without copying it.
     @req
     - `n` is nonnegative and `src` is readable for `n` bytes when positive.
     - Borrowed storage remains readable and unchanged during use of the result.
@@ -174,21 +138,11 @@ inln CX_HIDE fn cx__str_copy_short(mutaptr dst, readptr src, isize n) noexce -> 
 inln fn str8_from(readptr src, isize n) noexce -> str8
 {
     cx_assert(n >= 0 && (n == 0 || src != null));
-    str8 s{};
-    if (n <= 15) {
-        cx__str_copy_short(s.rep, src, n);
-        s.rep[15] = u8(n);
-    } else {
-        mutaptr ptr = mutaptr(src);
-        u64 encoded = u64(n) | (u64(1) << 63);
-        ::memcpy(s.rep, &ptr, sizeof(ptr));
-        ::memcpy(s.rep + 8, &encoded, sizeof(encoded));
-    }
-    return s;
+    return {n == 0 ? null : cast(u8 const*, src), n};
 }
 
 /**
-    Copies up to seven UTF-16 code units inline. Borrows longer input.
+    Borrows a sequence of UTF-16 code units without copying it.
     @req
     - `n` is in `[0, ISIZE_MAX / 2]`. For positive `n`, `src` points to `n` accessible
       little-endian 16-bit code units.
@@ -197,17 +151,7 @@ inln fn str8_from(readptr src, isize n) noexce -> str8
 inln fn str16_from(readptr src, isize n) noexce -> str16
 {
     cx_assert(n >= 0 && n <= ISIZE_MAX / 2 && (n == 0 || src != null));
-    str16 s{};
-    if (n <= 7) {
-        cx__str_copy_short(s.rep, src, n * 2);
-        s.rep[7] = u16(n);
-    } else {
-        mutaptr ptr = mutaptr(src);
-        u64 encoded = u64(n) | (u64(1) << 63);
-        ::memcpy(s.rep, &ptr, sizeof(ptr));
-        ::memcpy(s.rep + 4, &encoded, sizeof(encoded));
-    }
-    return s;
+    return {n == 0 ? null : cast(u8 const*, src), n};
 }
 
 template<Str8Unit T>
@@ -267,14 +211,41 @@ inln fn str16_from(str16 s) noexce -> str16
 
 /**
     Creates an independent string from `src`. The input contract is that of `str8_from`.
-    Only a long result allocates. Its allocation extent [B] is its length.
-    Release it with the same allocator using unsized `free`, the sized overload, or bulk reset.
+    A nonempty result owns exactly `n` bytes and an empty result does not allocate.
 **/
-proc str8_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str8, ErrorCode>;
-proc str16_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str16, ErrorCode>;
+fn str8_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str8, ErrorCode>
+{
+    cx_assert(n >= 0 && (n == 0 || src != null));
+    if (n == 0) {
+        return {{}, none};
+    }
+    auto [ptr, err] = mem_alloc(a, n, align_of(u8), AllocFlag_None)
+        or_return {str8{}, err};
+    mem_move(ptr, src, n);
+    return {str8_from(ptr, n), none};
+}
 
-proc str8_clone_from(str8 const& s, Allocator a) noexce -> Res<str8, ErrorCode>;
-proc str16_clone_from(str16 const& s, Allocator a) noexce -> Res<str16, ErrorCode>;
+fn str16_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str16, ErrorCode>
+{
+    cx_assert(n >= 0 && n <= ISIZE_MAX / 2 && (n == 0 || src != null));
+    if (n == 0) {
+        return {{}, none};
+    }
+    auto [ptr, err] = mem_alloc(a, n * 2, align_of(u16), AllocFlag_None)
+        or_return {str16{}, err};
+    mem_move(ptr, src, n * 2);
+    return {str16_from(ptr, n), none};
+}
+
+fn str8_clone_from(str8 const& s, Allocator a) noexce -> Res<str8, ErrorCode>
+{
+    return str8_clone_from(s.ptr, len(s), a);
+}
+
+fn str16_clone_from(str16 const& s, Allocator a) noexce -> Res<str16, ErrorCode>
+{
+    return str16_clone_from(s.ptr, len(s), a);
+}
 
 template<typename T>
 inln fn str8_clone_from(T const& src, Allocator a) noexce -> Res<str8, ErrorCode>
@@ -291,45 +262,91 @@ inln fn str16_clone_from(T const& src, Allocator a) noexce -> Res<str16, ErrorCo
 }
 
 /**
-    Resets an inline `str8` or releases an owned `str8` without supplying its allocation extent.
+    Releases an owned `str8` without supplying its allocation extent and resets it.
     @req
-    - A long `s` owns its storage through `a`. Do not free borrowed storage or aliases.
+    - A nonempty `s` owns its storage through `a`. Do not free borrowed storage or aliases.
     @ret
     - `none` on success. An allocator error leaves `s` unchanged.
     @inf
-    - After a successful release, all long copies and iterators into the allocation are invalid.
+    - After a successful release, all copies and iterators into the allocation are invalid.
 **/
-proc free(str8& s, Allocator a) noexce -> ErrorCode;
+fn free(str8& s, Allocator a) noexce -> ErrorCode
+{
+    auto err = cx_free(mutaptr(s.ptr), a)
+        or_return err;
+    s = {};
+    return none;
+}
 
 /**
-    Releases an owned `str8` with its known allocation extent. Resets an inline `str8`.
+    Releases an owned `str8` with its known allocation extent and resets it.
     @req
-    - A long `s` owns its storage through `a`, allocated at byte alignment.
-    - For a long `s`, `extent` [B] is the original allocation extent or the last successful
+    - A nonempty `s` owns its storage through `a`.
+    - For a nonempty `s`, `extent` [B] is the original allocation extent or the last successful
       resize extent. `len(s)` is exact for a clone but not necessarily for a formatted result.
     @ret
     - `none` on success. An allocator error leaves `s` unchanged.
 **/
-proc free(str8& s, Allocator a, isize extent) noexce -> ErrorCode;
+fn free(str8& s, Allocator a, isize extent) noexce -> ErrorCode
+{
+    cx_assert(extent >= len(s));
+    auto err = mem_free_size(a, mutaptr(s.ptr), extent).e1
+        or_return err;
+    s = {};
+    return none;
+}
 
 /**
-    Resets an inline `str16` or releases an owned `str16` using its exact byte extent.
+    Releases an owned `str16` using its exact byte extent and resets it.
     @req
-    - A long `s` owns its storage through `a` and was allocated for exactly `2 * len(s)` bytes
-      at UTF-16 code-unit alignment. Do not free borrowed storage or aliases.
+    - A nonempty `s` owns its storage through `a` and was allocated for exactly
+      `2 * len(s)` bytes. Do not free borrowed storage or aliases.
     @ret
     - `none` on success. An allocator error leaves `s` unchanged.
 **/
-proc free(str16& s, Allocator a) noexce -> ErrorCode;
+fn free(str16& s, Allocator a) noexce -> ErrorCode
+{
+    auto err = mem_free_size(a, mutaptr(s.ptr), len(s) * 2).e1
+        or_return err;
+    s = {};
+    return none;
+}
+
+/**
+    Releases an owned `str8` without modifying the passed handle.
+    @req
+    - A nonempty `s` owns exactly `len(s)` allocated bytes through `a`. For a grown allocation
+      whose capacity is not stored in `s`, use the unsized `free` overload or bulk reclaim.
+**/
+inln fn cx_delete(str8 s, Allocator a = default_allocator()) noexce -> ErrorCode
+{
+    return mem_free_size(a, mutaptr(s.ptr), len(s)).e1;
+}
+
+/** Releases an exactly sized owned `str16` without modifying the passed handle. **/
+inln fn cx_delete(str16 s, Allocator a = default_allocator()) noexce -> ErrorCode
+{
+    return mem_free_size(a, mutaptr(s.ptr), len(s) * 2).e1;
+}
 
 /**
     Starts iteration over Unicode scalar values. `s` and its storage must outlive the iterator
     and remain unchanged. Invalid sequences produce U+FFFD and consume one code unit.
 **/
-proc begin(str8 const& s) noexce -> RuneIterator<u8>;
-proc begin(str16 const& s) noexce -> RuneIterator<u16>;
-proc begin(str8 const&&) noexce -> RuneIterator<u8> = delete;
-proc begin(str16 const&&) noexce -> RuneIterator<u16> = delete;
+fn begin(str8 const& s) noexce -> RuneIterator<u8>
+{
+    auto [r, w] = len(s) == 0 ? Res<Rune, u8>{} : _decode_utf8(s.ptr, len(s));
+    return {s.ptr, len(s), r, w};
+}
+
+fn begin(str16 const& s) noexce -> RuneIterator<u16>
+{
+    auto [r, w] = len(s) == 0 ? Res<Rune, u8>{} : _decode_utf16(s.ptr, len(s));
+    return {s.ptr, len(s), r, w};
+}
+
+fn begin(str8 const&&) noexce -> RuneIterator<u8> = delete;
+fn begin(str16 const&&) noexce -> RuneIterator<u16> = delete;
 
 inln fn begin(str8& s) noexce -> RuneIterator<u8>
 {
@@ -374,8 +391,19 @@ inln fn operator*(RuneIterator<T> const& it) noexce -> Rune
     return it.value;
 }
 
-CX_HIDE proc cx__unicode_next(RuneIterator<u8>& it) noexce -> void;
-CX_HIDE proc cx__unicode_next(RuneIterator<u16>& it) noexce -> void;
+CX_HIDE fn _unicode_next(RuneIterator<u8>& it) noexce -> void
+{
+    auto [r, w] = _decode_utf8(it.next, it.left);
+    it.value = r;
+    it.width = w;
+}
+
+CX_HIDE fn _unicode_next(RuneIterator<u16>& it) noexce -> void
+{
+    auto [r, w] = _decode_utf16(it.next, it.left);
+    it.value = r;
+    it.width = w;
+}
 
 inln fn operator++(RuneIterator<u8>& it) noexce -> RuneIterator<u8>&
 {
@@ -388,7 +416,7 @@ inln fn operator++(RuneIterator<u8>& it) noexce -> RuneIterator<u8>&
             it.value = Rune(byte);
             it.width = 1;
         } else {
-            cx__unicode_next(it);
+            _unicode_next(it);
         }
     }
     return it;
@@ -406,7 +434,7 @@ inln fn operator++(RuneIterator<u16>& it) noexce -> RuneIterator<u16>&
             it.value = Rune(unit);
             it.width = 1;
         } else {
-            cx__unicode_next(it);
+            _unicode_next(it);
         }
     }
     return it;
@@ -422,7 +450,7 @@ inln fn operator++(RuneIterator<u16>& it) noexce -> RuneIterator<u16>&
     - `Z.len` if fewer than four slashes are present.
 **/
 template<ZeroString Z>
-comp priv fn _zs_short_fpath_len() noexce -> usize
+comp fn _zs_short_fpath_len() noexce -> usize
 {
     cons auto& Src = Z.buf;
     cons usize N = Z.len;

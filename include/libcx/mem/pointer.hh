@@ -16,7 +16,7 @@ inline namespace mem {
 //      @arg
 //      - `ptr`: the pointer to print
 //  **/
-//  onedef fn print_full_ptr(mutaptr ptr) noexce -> void
+//  fn print_full_ptr(mutaptr ptr) noexce -> void
 //  {
 //      printf("%0*" PRIXPTR "\n", int(size_of(uptr) * 2), uptr(ptr));
 //  }

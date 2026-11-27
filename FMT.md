@@ -1,8 +1,7 @@
 # Strings and formatting
 
-Include `libcx/str/string.hh` and link `libcx_str` for strings, or include
-`libcx/fmt/fmt.hh` and link `libcx_fmt` for formatting. The CMake formatting target
-also links `libcx_str` and `libcx_io`.
+Include `libcx/str/string.hh` for strings or `libcx/fmt/fmt.hh` for formatting.
+Both are header-only.
 
 ## Strings
 
@@ -10,35 +9,27 @@ also links `libcx_str` and `libcx_io`.
 `str8` and `str16` are immutable-by-contract, trivially copyable aggregates, both
 16 bytes and aligned to 8 on the supported 64-bit little-endian targets.
 
-| Bytes | Short `str8` | Short `str16` | Long (either type) |
-| --- | --- | --- | --- |
-| 0–7 | Code units | Code units | `mutaptr` object representation |
-| 8–13 | Code units | Code units | Low bytes of the length |
-| 14–15 | Last byte and direct length | Direct length as one `u16` | High bytes of the length, bit 63 set |
-
-The final byte's top bit discriminates short from long. The low 63 bits of the
-long length word store the code-unit count. Strings have no stored ownership or
-capacity. An all-zero object is empty. A full short string has 15 bytes (`str8`)
-or seven code units (`str16`) and does not need a terminator.
+Each holds a pointer and a code-unit count. Neither string stores its capacity
+or ownership. Zero initialization produces an empty string. Copying a descriptor
+aliases the same bytes, and no final NUL is needed.
 
 - `str8_from` and `str16_from` accept a pointer and code-unit count, a
   NUL-terminated pointer, a compatible `Slice`, a terminated array or literal,
   or a string of the same type. Array overloads exclude only the final NUL.
   Use a slice or explicit length for a nonterminated array. Pointer overloads
-  with no length stop at the first NUL and treat null as empty.
+  with no length stop at the first NUL and treat null as empty. Every nonempty
+  result borrows its input, which must remain alive and unchanged during use.
 - `str8_clone_from(source, allocator)` and `str16_clone_from(source, allocator)`
   take the same source forms, with the allocator last. The pointer/count form
-  takes `(ptr, count, allocator)`. Short construction and cloning copy inline
-  without allocation. Long `*_from` borrows; long `*_clone_from` owns an exact
-  allocation and fails with an empty string and the allocator error.
-- `free(s, allocator)` resets inline strings without calling the allocator.
-  For an owned long `str8`, it requests unsized release: the allocator receives
-  zero for both extent and alignment. If the exact allocation extent is known,
-  `free(s, allocator, extent)` supplies it at byte alignment. Use `len(s)` as
-  the extent only when it is known to match, such as for a clone. For an owned
-  long `str16`, `free(s, allocator)` still supplies `2 * len(s)` and alignment 2.
-  Failed release leaves `s` unchanged. Never free borrowed storage or multiple
-  copies of the same owned string.
+  takes `(ptr, count, allocator)`. Every nonempty clone owns an independent,
+  exactly sized allocation. Failure returns an empty string and the allocator error.
+- `free(s, allocator)` requests unsized release for `str8`, or supplies the
+  exact extent `2 * len(s)` for `str16`. If a `str8`'s allocation extent is
+  known, `free(s, allocator, extent)` supplies it. Both release modes dispatch
+  with zero alignment. Successful `free` resets the descriptor; failure leaves
+  it unchanged. `cx_delete` supplies the exact byte count of a clone and does
+  not reset the descriptor. Never release borrowed strings or multiple copies
+  of an owned string.
 - `len` and `s[i]` count or access code units, not runes. `len` is O(1) on
   length-delimited strings and O(n) on C strings. UTF-8 C strings use the native
   `strlen` implementation; UTF-16 C strings scan their actual unit type.
@@ -56,7 +47,7 @@ for (Rune r : message) {
 }
 auto [independent, err] = cx::str16_clone_from(message, cx::heap_allocator());
 if (!err) {
-    err = cx::free(independent, cx::heap_allocator());
+    err = cx::cx_delete(independent, cx::heap_allocator());
 }
 ```
 
@@ -132,10 +123,10 @@ matters.
   completes and discard any unsubmitted suffix when interrupted. If stdout
   cannot be obtained, they return zero. They never close or synchronize a file.
 - Buffer forms truncate to the supplied capacity and return the accepted
-  prefix. Up to 15 bytes are copied inline. Longer results borrow the buffer,
-  which must remain alive and unchanged while the result is in use.
-- Allocated forms default to `heap_allocator()`. Up to 15 bytes are copied
-  inline without allocation. A 4 KiB stack buffer batches small writes. The
+  prefix. Every nonempty result borrows the caller's buffer, which must remain
+  alive and unchanged while the result is in use.
+- Allocated forms default to `default_allocator()`. Every nonempty result owns
+  its storage. A 4 KiB stack buffer batches small writes. The
   first allocation requests the size needed. On growth, the builder doubles
   capacity below 512 KiB and adds one quarter at or above it, rounding that
   increment down. It always requests at least the needed bytes. If the
@@ -143,15 +134,15 @@ matters.
 - The builder passes the previous **capacity**, not its committed length, to
   resize. The allocator must preserve the old block and its contents on
   failure. On an exhausted or unsupported allocation or resize, formatting
-  copies only what fits in the existing allocation or inline storage, then
-  stops. There is no retry with a smaller request. Bytes left only in the
-  stack buffer are not part of the result.
+  copies only what fits in the existing allocation, then stops. If the first
+  allocation fails, the result is empty. There is no retry with a smaller
+  request. Bytes left only in the stack buffer are not part of the result.
 - Formatting transfers the backing allocation and its logical length without
   a final shrink, copy, or individual free. The returned `str8` does not
-  store capacity. Free long results with `free(s, original_allocator)` if
+  store capacity. Free owned results with `free(s, original_allocator)` if
   the allocator supports unsized release, or reclaim them through the
-  allocator's bulk lifetime. An arena reset or deinit invalidates long
-  results but not copies held inline. If a custom allocator requires sized
+  allocator's bulk lifetime. An arena reset or deinit invalidates every
+  nonempty result backed by it. If a custom allocator requires sized
   release and has no bulk lifetime, the caller must independently know the
   exact extent and use the sized overload. Do not pass the string length
   as a guess or use an allocator with no suitable release path.
@@ -165,7 +156,8 @@ is runtime for both literal and runtime format strings.
 ```cpp
 u8 bytes[64];
 auto line = cx::bprintfn(cx::slice(bytes), "%+06d %s", 42, u"café");
-auto message = cx::aprintf("Value: %d", 42);  // Short and allocation-free.
+auto message = cx::aprintf("Value: %d", 42);
+auto err = cx::free(message, cx::default_allocator());
 ```
 
 Custom types provide `fmt_value` in the type's own namespace. The hook supports

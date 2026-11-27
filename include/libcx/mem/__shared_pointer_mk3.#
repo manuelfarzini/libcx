@@ -29,8 +29,8 @@ CX_CONCEPT_GEN_TEMPL(SharedPointer, is_shared_pointer, CSharedPointer, typename 
 #define Control_Block_Impl cx::mem::CControlBlock auto
 #define Shared_Pointer cx::mem::CSharedPointer auto
 typedef fn DeleterProc(IControlBlock*) noexce -> void;
-inln cons fn priv__decrement_shared(Shared_Pointer& p) -> void;
-cons fn priv__release_shared(Shared_Pointer& p) -> b32;
+inln cons fn _decrement_shared(Shared_Pointer& p) -> void;
+cons fn _release_shared(Shared_Pointer& p) -> b32;
 
 /// Control block interface.
 struct IControlBlock
@@ -85,7 +85,7 @@ struct SharedPointer
     using Elem = T;
     template<typename U>
     using EnableUpcast = std::enable_if<std::is_convertible_v<U*, T*>, int>;
-    glob onedef cons struct AdoptTag
+    glob odef cons struct AdoptTag
     {
     } adopt_tag{};
 
@@ -174,7 +174,7 @@ struct SharedPointer
             that.ctrl_ptr->ref_count.fetch_add(1, mem::order_relaxed);
         }
         if (self.ctrl_ptr != nullptr) {
-            mem::priv__decrement_shared(self);
+            mem::_decrement_shared(self);
         }
         self.ctrl_ptr = that.ctrl_ptr;
         self.obj_ptr = that.obj_ptr;
@@ -192,7 +192,7 @@ struct SharedPointer
             that.ctrl_ptr->ref_count.fetch_add(1, mem::order_relaxed);
         }
         if (self.ctrl_ptr != nullptr) {
-            mem::priv__decrement_shared(self);
+            mem::_decrement_shared(self);
         }
         self.ctrl_ptr = that.ctrl_ptr;
         self.obj_ptr = that.obj_ptr;
@@ -206,7 +206,7 @@ struct SharedPointer
             return self;
         }
         if (self.ctrl_ptr != nullptr) {
-            mem::priv__decrement_shared(self);
+            mem::_decrement_shared(self);
         }
         self.ctrl_ptr = that.ctrl_ptr;
         self.obj_ptr = that.obj_ptr;
@@ -220,7 +220,7 @@ struct SharedPointer
     cons SharedPointer& operator=(this auto& self, SharedPointer<U>&& that) noexce
     {
         if (self.ctrl_ptr != nullptr) {
-            mem::priv__decrement_shared(self);
+            mem::_decrement_shared(self);
         }
         self.ctrl_ptr = that.ctrl_ptr;
         self.obj_ptr = that.obj_ptr;
@@ -232,7 +232,7 @@ struct SharedPointer
     /// Destructor
     ~SharedPointer()
     {
-        mem::priv__release_shared(*this);
+        mem::_release_shared(*this);
     }
 
     inln cons operator bool() noexce
@@ -259,7 +259,7 @@ cons fn make_shared(Args&&... args) -> SharedPointer<T>
 
 /// Decrements the reference counter of `p`.
 /// Requires: `p.ctrl_ptr` must not be `nullptr`.
-inln cons fn priv__decrement_shared(Shared_Pointer& p) -> void
+inln cons fn _decrement_shared(Shared_Pointer& p) -> void
 {
     if (p.ctrl_ptr->ref_count.fetch_sub(1, mem::order_release) == 1) {
         std::atomic_thread_fence(mem::order_acquire);
@@ -270,12 +270,12 @@ inln cons fn priv__decrement_shared(Shared_Pointer& p) -> void
 /// Release ownership held by `p`.
 /// If the counter reaches zero, the pointee is removed.
 /// Returns: `true` if released, `false` if `p` was already null.
-cons fn priv__release_shared(Shared_Pointer& p) -> b32
+cons fn _release_shared(Shared_Pointer& p) -> b32
 {
     if (!p) {
         return false;
     }
-    mem::priv__decrement_shared(p);
+    mem::_decrement_shared(p);
     p.ctrl_ptr = nullptr;
     p.obj_ptr = nullptr;
     return true;

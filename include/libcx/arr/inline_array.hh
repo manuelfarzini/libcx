@@ -37,7 +37,7 @@ struct InlineArray
     CX_DEFINE_MEMBER_TYPES(Tp, Sz);
     using Self = InlineArray<Elem, Cap, Size>;
 
-    onedef glob cons Size  cap{Cap};
+    odef glob cons Size  cap{Cap};
     Elem                   buf[Cap];
     Size                   len{};
 

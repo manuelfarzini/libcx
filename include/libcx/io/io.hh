@@ -4,6 +4,7 @@
 #define CX_IO_IO_HH
 
 #include "libcx/conf/macro.hh"
+#include "libcx/conf/type.hh"
 #include "libcx/io/error.hh"
 #include "libcx/uti/tuple.hh"
 
@@ -72,9 +73,81 @@ struct Io
 static_assert(sizeof(isize) == 8);
 static_assert(sizeof(IoHandle) == 8 && sizeof(IoBuffer) == 8 && sizeof(Io) == 16);
 
-/** Returns the stateless synchronous native backend. **/
-proc native_io() noexce -> Io;
+/**
+    A passive handle to an open byte stream or file.
+    @inv
+    - Use a successfully acquired handle only with its originating or a compatible `Io`.
+    @inf
+    - Copies alias the same resource and cursor. A zero-initialized value is not a sentinel.
+    - The owner closes the resource once and only when no operations are in flight.
+    - On native Windows, serialize positional transfers with other operations that use the
+      same cursor, including use through other APIs or aliases.
+**/
+struct File
+{
+    IoHandle handle;
+};
 
-}       // namespace io
-}       // namespace cx
+enum FileMode : u8
+{
+    FileMode_Read,
+    FileMode_Write,
+    FileMode_ReadWrite,
+};
+
+enum FileCreateMode : u8
+{
+    FileCreateMode_Truncate,
+    FileCreateMode_Exclusive,
+};
+
+enum SeekWhence : u8
+{
+    SeekWhence_Begin,
+    SeekWhence_Current,
+    SeekWhence_End,
+};
+
+enum FileStandard : u8
+{
+    FileStandard_Input,
+    FileStandard_Output,
+    FileStandard_Error,
+};
+
+// Dispatcher payloads. Only open, create and standard write a File result.
+// ReadAt and WriteAt take an i64 offset. Resize takes an i64 length.
+// Other operations use no payload. Transfer counts, seek positions and sizes return in e0.
+
+struct IoOpenArgs
+{
+    cstring   path;
+    FileMode  mode;
+    File      result;
+};
+
+struct IoCreateArgs
+{
+    cstring         path;
+    FileCreateMode  mode;
+    File            result;
+};
+
+struct IoSeekArgs
+{
+    i64         offset;
+    SeekWhence  whence;
+};
+
+struct IoStandardArgs
+{
+    FileStandard  stream;
+    File          result;
+};
+
+}  // namespace io
+}  // namespace cx
+
+#include "libcx/io/native.hh"
+
 #endif  // CX_IO_IO_HH

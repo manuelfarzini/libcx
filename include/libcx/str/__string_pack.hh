@@ -14,7 +14,7 @@ CX_CONCEPT_GEN_TEMPL(StringPack, is_string_pack, CStringPack, usize... Ls, Ls...
 #    define String_Pack cx::str::CStringPack auto
 
 template<usize N>
-inln priv comp fn help__pack_copy_advance(char* dst, char const (&src)[N], usize i) -> void;
+inln comp fn _pack_copy_advance(char* dst, char const (&src)[N], usize i) -> void;
 
 /// Buffer of packed strings.
 /// Owns a character buffer `buf` …
@@ -41,7 +41,7 @@ struct StringPack
     inln comp StringPack(char const (&... srcs)[Lens]) noexce
     {
         usize i = 0, b = 0;
-        ((begs[b++] = i, help__pack_copy_advance(buf, srcs, i)), ...);
+        ((begs[b++] = i, _pack_copy_advance(buf, srcs, i)), ...);
         begs[sizeof...(Lens)] = i;
     }
 
@@ -55,7 +55,7 @@ struct StringPack
 };
 
 template<usize N>
-inln comp auto help__pack_copy_advance(char* dst, char const (&src)[N], usize i) -> void
+inln comp auto _pack_copy_advance(char* dst, char const (&src)[N], usize i) -> void
 {
     for (usize j = 0; j < N; j++) {
         dst[i++] = src[j];

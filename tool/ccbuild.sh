@@ -61,8 +61,7 @@ cccleanall() {
 ccbuild() {
   configure
 
-  echo "Building libcx libraries ($BUILD_TYPE mode)..."
-  cmake --build "$BUILD_DIR" --target libs --parallel "$CPU_CORES"
+  echo "Configured header-only libcx ($BUILD_TYPE mode)."
 }
 
 ccrebuild() {

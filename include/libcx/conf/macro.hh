@@ -133,11 +133,7 @@
 #    define or_goto ; if (err) goto
 #endif
 
-// Private implementation linkage
-#ifndef priv
-#    define priv static
-#endif
-// Internal linkage without a private name
+// Intentional internal linkage
 #ifndef intern
 #    define intern static
 #endif
@@ -150,8 +146,8 @@
 #    define persist static
 #endif
 // Single variable across translation units
-#ifndef onedef
-#    define onedef inline
+#ifndef odef
+#    define odef inline
 #endif
 
 #ifndef fn
@@ -585,14 +581,13 @@
 
 #ifndef CX_UNDEF_KEYWORDS
 #    define CX_UNDEF_KEYWORDS \
-        #undef priv           \
+        #undef intern         \
         #undef glob           \
         #undef persist        \
-        #undef onedef         \
+        #undef odef           \
         #undef fn             \
         #undef noexce         \
         #undef with           \
-        #undef proc           \
         #undef proc           \
         #undef clos           \
         #undef comp           \

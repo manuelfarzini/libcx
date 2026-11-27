@@ -1,12 +1,46 @@
-# String and formatting benchmarks
+# libcx benchmarks
+
+## Array growth
+
+```sh
+CXX=clang++ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DCX_ASSERT_ENABLED=0
+cmake --build build --target bench_array_growth
+build/bin/bench_array_growth
+```
+
+`bench_array_growth` exercises the array growth calculation and native heap
+resize path with variable batches of up to 256 `u64` values. The table
+summarizes the 256, 512, and 1024 KiB cutovers on macOS ARM64 with Homebrew
+Clang 23.1.6, `-O3` and assertions disabled. Time is the median of five trials
+per configuration. Slack is the final allocated extent minus the used bytes
+for one fixed-seed run, not process RSS.
+
+| Used bytes | 256 KiB time / slack | 512 KiB time / slack | 1024 KiB time / slack |
+| ---: | ---: | ---: | ---: |
+| 332,800 | 14.78 µs / 111,616 B | 13.78 µs / 111,616 B | 13.76 µs / 111,616 B |
+| 812,000 | 222.20 µs / 56,000 B | 165.85 µs / 76,832 B | 140.50 µs / 76,832 B |
+| 1,576,000 | 598.83 µs / 119,304 B | 517.00 µs / 160,000 B | 392.00 µs / 201,664 B |
+| 6,361,600 | 3,119.83 µs / 105,424 B | 2,894.33 µs / 260,680 B | 2,799.50 µs / 419,648 B |
+
+The 512 KiB cutover avoids 2–3 resize requests compared with 256 KiB in the
+larger cases. A 1 MiB cutover is faster for some workloads but retains more
+memory in the two largest cases. The 512 KiB policy is a compromise, not a
+universal optimum. The executable reports the 64 and 128 KiB cases too, along
+with moved bytes and peak requested extents.
+
+## Strings and formatting
 
 Build the standalone libcx/libc benchmark with:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DCX_ASSERT_ENABLED=0
+CXX=clang++ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-DCX_ASSERT_ENABLED=0
 cmake --build build --target bench_fmt
 build/bin/bench_fmt
 ```
+
+The measurements in this section are historical and predate the header-only
+migration and removal of inline string storage. Today every nonempty allocated
+format result allocates, and every nonempty fixed-buffer result borrows.
 
 Baseline (`c06a538`), one run on an Apple M1 Pro, macOS ARM64, Homebrew Clang 23.1.6, `-O3`, no LTO,
 assertions disabled. Times are nanoseconds per call into a preallocated 4096-byte
@@ -147,10 +181,9 @@ Sources inspected at [Odin `405717940a6e`](https://github.com/odin-lang/Odin/tre
   `_reserve_dynamic_array` passes the old capacity in bytes and updates the
   pointer and capacity only on success. The compiler-facing
   `base/runtime/dynamic_array_internal.odin` also uses geometric growth.
-  libcx keeps SSO and the existing Writer staging, which batches small
-  writes without a builder-specific dispatch in the shared formatter. It
-  uses `mem_resize` directly because the existing `DynamicArray` reserve
-  operation has its own doubling policy.
+  The prior libcx implementation used inline strings and Writer staging.
+  The current header-only formatter retains staging and calls `mem_resize`
+  directly to preserve exact allocation-extent tracking on growth.
 - `delete_string` passes **length** to `mem_free_with_size` in
   `base/runtime/internal.odin`, unlike `delete_dynamic_array`, which passes
   capacity. `base/runtime/heap_allocator.odin` ignores the size on free.
@@ -207,45 +240,19 @@ clang -std=gnu11 -O3 -I"$refs" -x c -c -o "$refs/stb.o" - <<'C'
 C
 clang++ -std=c++23 -O3 -fno-exceptions -fno-rtti -Iinclude \
   -DCX_ASSERT_ENABLED=0 -DCX_BENCH_REFERENCES=1 bench/bench_fmt.cc \
-  build/bin/libcx_fmt.a build/bin/libcx_str.a build/bin/libcx_io.a \
   "$refs/gb.o" "$refs/stb.o" -o "$refs/bench_fmt"
 "$refs/bench_fmt"
 ```
 
-### ARM64 and x86-64 assembly
+### Optional string assembly probe
 
 From the repository root on macOS, using the same Clang:
 
 ```sh
 asm_dir="$(mktemp -d)"
 for arch in arm64 x86_64; do
-  for src in bench/probe_string.cc lib/fmt/fmt.cc lib/fmt/number.cc; do
-    name="${src##*/}"
-    clang++ -arch "$arch" -std=c++23 -O2 -fno-exceptions -fno-rtti \
-      -DCX_ASSERT_ENABLED=0 -Iinclude -S "$src" \
-      -o "$asm_dir/${name%.cc}-$arch.s"
-  done
+  clang++ -arch "$arch" -std=c++23 -O2 -fno-exceptions -fno-rtti \
+    -DCX_ASSERT_ENABLED=0 -Iinclude -S bench/probe_string.cc \
+    -o "$asm_dir/probe_string-$arch.s"
 done
 ```
-
-- The constant short string returns two immediate words; the fixed-size
-  long string returns the input pointer and immediate tagged length. Neither
-  loads the payload. Variable-size short construction uses fixed-width loads
-  and stores without calling `memcpy`; the compiler still uses a stack slot
-  and a stack-canary check on both targets.
-- The `str8` length probe selects between the inline length and the masked
-  long word with `csel` (ARM64) or `cmovnsq` (x86-64). UTF-16 subscript ends
-  with a single halfword load (`ldrh` or `movzwl`), after selecting the
-  base with a conditional select or branch, respectively.
-- UTF-8 iteration calls `begin` once. The loop handles ASCII inline and
-  calls the Unicode decoder only for non-ASCII bytes. It still updates
-  stack-resident iterator state on each iteration.
-- The buffered decimal-integer fast path uses `clz` or `bsrq` to estimate
-  digit count and emits digit pairs into the Writer's writable storage.
-  The common fixed-float path does not enter the large exact-conversion
-  frames. The explicit stack adjustments for `_real_long` and `_float_exact`
-  are 1360/1200 B on ARM64 and 1376/1256 B on x86-64, excluding saved
-  registers and callers. The file path has its own 1024-byte output buffer.
-
-These observations are for generated macOS code. The timings above are from
-native ARM64 only.

@@ -29,20 +29,16 @@ CX_HIDE cons fn operator delete(mutaptr, mutaptr, PlaceTag) noexce -> void
 {
 }
 
-#    ifndef cx_new
-#        define cx_new(__p) ::new (__p, PlaceTag{})
-#    endif
-
 #endif
 
 namespace cx {
 inline namespace mem {
 
-onedef cons isize PTR_SIZE   = size_of(mutaptr);
-onedef cons isize PTR_ALIGN  = align_of(mutaptr);
-onedef cons isize MAX_SIZE   = size_of(max_align_t);
-onedef cons isize MAX_ALIGN  = align_of(max_align_t);
-onedef cons isize DEF_ALIGN  = 2 * MAX_ALIGN;
+odef cons isize PTR_SIZE   = size_of(mutaptr);
+odef cons isize PTR_ALIGN  = align_of(mutaptr);
+odef cons isize MAX_SIZE   = size_of(max_align_t);
+odef cons isize MAX_ALIGN  = align_of(max_align_t);
+odef cons isize DEF_ALIGN  = 2 * MAX_ALIGN;
 
 static_assert(MAX_ALIGN % PTR_ALIGN == 0, "`MAX_ALIGN` must be a multiple of `ptr_align`");
 static_assert((MAX_ALIGN & (MAX_ALIGN - 1)) == 0, "`MAX_ALIGN` must be a power of 2");

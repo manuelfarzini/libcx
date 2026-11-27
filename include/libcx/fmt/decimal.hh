@@ -1,16 +1,19 @@
-#ifndef CX_IMPL_FMT_NUMBER_HH
-#define CX_IMPL_FMT_NUMBER_HH
+/** @file libcx/fmt/decimal.hh **/
 
-#include "libcx/fmt/fmt.hh"
+#ifndef CX_FMT_DECIMAL_HH
+#define CX_FMT_DECIMAL_HH
+
+#include "libcx/conf/hal.hh"
+#include "libcx/conf/macro.hh"
 
 namespace cx {
 inline namespace fmt {
 
-onedef cons i32 FMT_MAX_PRECISION = 1024;
-onedef cons i32 FMT_FLOAT_CAP = 310 + FMT_MAX_PRECISION + 8;
+odef cons i32 FMT_MAX_PRECISION = 1024;
+odef cons i32 FMT_FLOAT_CAP = 310 + FMT_MAX_PRECISION + 8;
 
 #if CX_COMPILER_CLANG || CX_COMPILER_GCC
-inln priv fn _decimal_width64(u64 n) noexce -> i32
+inln fn _decimal_width64(u64 n) noexce -> i32
 {
     cons u64 powers[] = {
         1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
@@ -24,7 +27,7 @@ inln priv fn _decimal_width64(u64 n) noexce -> i32
 #endif
 
 // Writes backwards and returns the first digit. The caller supplies room for the result.
-inln priv fn _decimal64(char* end, u64 n) noexce -> char*
+inln fn _decimal64(char* end, u64 n) noexce -> char*
 {
     cons char pairs[] =
         "0001020304050607080910111213141516171819"
@@ -47,10 +50,6 @@ inln priv fn _decimal64(char* end, u64 n) noexce -> char*
     return end;
 }
 
-CX_HIDE proc cx__float_digits(
-    f64 value, char verb, i32 precision, b32 point, char* buf, b32 short_form
-) noexce -> Res<isize, b32>;
-
 }       // namespace fmt
 }       // namespace cx
-#endif  // CX_IMPL_FMT_NUMBER_HH
+#endif  // CX_FMT_DECIMAL_HH

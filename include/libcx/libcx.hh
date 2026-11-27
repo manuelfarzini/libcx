@@ -10,5 +10,11 @@
 #include "libcx/mem/order.hh"
 #include "libcx/mem/common.hh"
 #include "libcx/mem/allocator.hh"
+#include "libcx/mem/arena.hh"
+#include "libcx/mem/pool.hh"
+#include "libcx/mem/runtime_arena.hh"
+#include "libcx/mem/virtual_arena.hh"
+#include "libcx/context.hh"
+#include "libcx/thread/pool.hh"
 
 #endif  // LIBCX_HH

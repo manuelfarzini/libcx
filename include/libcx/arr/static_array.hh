@@ -34,7 +34,7 @@ with (Cap > 0) struct StaticArray
     CX_DEFINE_MEMBER_TYPES(E, S);
     using Self = StaticArray<Elem, Cap, Size>;
 
-    onedef glob cons Size cap{Cap};
+    odef glob cons Size cap{Cap};
     Elem buf[Cap];
 
     inln cons fn operator[](usize const i) noexce -> Elem& { return buf[i]; }

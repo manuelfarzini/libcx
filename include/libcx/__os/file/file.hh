@@ -13,23 +13,23 @@ inline namespace file {
 // Definitions
 
 using FileMode = u32;
-onedef cons FileMode FileMode_Read       = BIT<0>;
-onedef cons FileMode FileMode_Write      = BIT<1>;
-onedef cons FileMode FileMode_Append     = BIT<2>;
-onedef cons FileMode FileMode_ReadWrite  = BIT<3>;
-onedef cons FileMode FileMode_Mask       =
+odef cons FileMode FileMode_Read       = BIT<0>;
+odef cons FileMode FileMode_Write      = BIT<1>;
+odef cons FileMode FileMode_Append     = BIT<2>;
+odef cons FileMode FileMode_ReadWrite  = BIT<3>;
+odef cons FileMode FileMode_Mask       =
     FileMode_Read | FileMode_Write | FileMode_Append | FileMode_ReadWrite;
 
 struct EnumName
 {
     using Under = T;
-    onedef glob cons Under EnumName_First = enum_beg;
-    onedef glob cons Under EnumName_Second = enum_beg + 1;
-    onedef glob cons Under EnumName_Third = enum_beg + 2;
-    onedef glob cons Under EnumName_Fourth = enum_beg + 3;
-    onedef glob cons Under EnumName_Fifth = enum_beg + 4;
-    onedef glob cons Under EnumName_Sixth = enum_beg + 5;
-    onedef glob cons Under EnumName_Seventh = enum_beg + 6;
+    odef glob cons Under EnumName_First = enum_beg;
+    odef glob cons Under EnumName_Second = enum_beg + 1;
+    odef glob cons Under EnumName_Third = enum_beg + 2;
+    odef glob cons Under EnumName_Fourth = enum_beg + 3;
+    odef glob cons Under EnumName_Fifth = enum_beg + 4;
+    odef glob cons Under EnumName_Sixth = enum_beg + 5;
+    odef glob cons Under EnumName_Seventh = enum_beg + 6;
     Under val;
     EnumName() = delete;
     cons EnumName(Under val) : val(val)
@@ -106,14 +106,14 @@ union FileDescriptor
 struct FileOperations;
 
 #define CX_FILE_OPEN(fun_name) \
-    func fun_name(FileDescriptor* fd, FileMode mode, cstring name) noexce -> FileError
+    fn fun_name(FileDescriptor* fd, FileMode mode, cstring name) noexce -> FileError
 #define CX_FILE_READ_AT(fun_name) \
-    func fun_name(FileDescriptor fd, mutaptr buf, isize size, i64 off, isize* read) noexce -> i32
+    fn fun_name(FileDescriptor fd, mutaptr buf, isize size, i64 off, isize* read) noexce -> i32
 #define CX_FILE_WRITE_AT(fun_name) \
-    func fun_name(FileDescriptor fd, readptr buf, isize size, i64 off, isize* written) noexce -> i32
+    fn fun_name(FileDescriptor fd, readptr buf, isize size, i64 off, isize* written) noexce -> i32
 #define CX_FILE_SEEK(fun_name) \
-    func fun_name(FileDescriptor fd, i64 cur_off, FileWhence whence, i64* new_off) noexce -> i32
-#define CX_FILE_CLOSE(fun_name) func fun_name(FileDescriptor fd) noexce -> void
+    fn fun_name(FileDescriptor fd, i64 cur_off, FileWhence whence, i64* new_off) noexce -> i32
+#define CX_FILE_CLOSE(fun_name) fn fun_name(FileDescriptor fd) noexce -> void
 
 typedef CX_FILE_READ_AT(FileReadProc);
 typedef CX_FILE_WRITE_AT(FileWriteProc);
@@ -144,7 +144,7 @@ struct File
 
 #if CX_SYSTEM_WIN
 
-priv fn _win_file_alloc_wide(cstring text) noexce -> wchar_t*
+fn _win_file_alloc_wide(cstring text) noexce -> wchar_t*
 {
     if (text == null) {
         return null;
@@ -178,7 +178,7 @@ priv fn _win_file_alloc_wide(cstring text) noexce -> wchar_t*
     return wtext;
 }
 
-priv onedef CX_FILE_SEEK(_win_file_seek)
+CX_FILE_SEEK(_win_file_seek)
 {
     LARGE_INTEGER li_off;
     li_off.QuadPart = cur_off;
@@ -197,7 +197,7 @@ priv onedef CX_FILE_SEEK(_win_file_seek)
     return true;
 }
 
-priv CX_FILE_READ_AT(_win_file_read)
+CX_FILE_READ_AT(_win_file_read)
 {
     if (buf == null || size < 0) {
         return false;
@@ -221,7 +221,7 @@ priv CX_FILE_READ_AT(_win_file_read)
     return true;
 }
 
-priv CX_FILE_WRITE_AT(_win_file_write)
+CX_FILE_WRITE_AT(_win_file_write)
 {
     if (buf == null || size < 0) {
         return false;
@@ -245,12 +245,12 @@ priv CX_FILE_WRITE_AT(_win_file_write)
     return true;
 }
 
-priv CX_FILE_CLOSE(_win_file_close)
+CX_FILE_CLOSE(_win_file_close)
 {
     CloseHandle(fd.p);
 }
 
-priv noinln CX_FILE_OPEN(_win_file_open)
+noinln CX_FILE_OPEN(_win_file_open)
 {
     if (fd == null || name == null) {
         return FileError_Invalid;
@@ -330,7 +330,7 @@ priv noinln CX_FILE_OPEN(_win_file_open)
     return FileError_None;
 }
 
-priv cons fn default_ops() noexce -> FileOperations
+cons fn _default_ops() noexce -> FileOperations
 {
     return FileOperations{
         .read_at = _win_file_read,
@@ -340,7 +340,7 @@ priv cons fn default_ops() noexce -> FileOperations
     };
 }
 
-priv fn file_standard_default(FileStandardType type) noexce -> File
+fn _file_standard_default(FileStandardType type) noexce -> File
 {
     FileDescriptor fd{};
 
@@ -360,24 +360,24 @@ priv fn file_standard_default(FileStandardType type) noexce -> File
     }
 
     return File{
-        .ops = default_ops(),
+        .ops = _default_ops(),
         .fd = fd,
         .name = null,
         .mtime = {},
     };
 }
 
-priv File _file_standard[FileStandard_Count] = {
-    file_standard_default(FileStandard_Input),
-    file_standard_default(FileStandard_Output),
-    file_standard_default(FileStandard_Error),
+odef File _file_standard[FileStandard_Count] = {
+    _file_standard_default(FileStandard_Input),
+    _file_standard_default(FileStandard_Output),
+    _file_standard_default(FileStandard_Error),
 };
 
-priv fn file_set_standard_to_default() noexce -> void
+fn _file_set_standard_to_default() noexce -> void
 {
-    _file_standard[FileStandard_Input] = file_standard_default(FileStandard_Input);
-    _file_standard[FileStandard_Output] = file_standard_default(FileStandard_Output);
-    _file_standard[FileStandard_Error] = file_standard_default(FileStandard_Error);
+    _file_standard[FileStandard_Input] = _file_standard_default(FileStandard_Input);
+    _file_standard[FileStandard_Output] = _file_standard_default(FileStandard_Output);
+    _file_standard[FileStandard_Error] = _file_standard_default(FileStandard_Error);
 }
 
 inln fn file_last_write_time(cstring fpath) noexce -> FileTime
@@ -411,7 +411,7 @@ inln fn file_last_write_time(cstring fpath) noexce -> FileTime
 
 // POSIX
 
-priv onedef CX_FILE_SEEK(_posix_file_seek)
+CX_FILE_SEEK(_posix_file_seek)
 {
 #    if CX_SYSTEM_OSX
     i64 res = lseek(fd.i, cur_off, whence);
@@ -429,7 +429,7 @@ priv onedef CX_FILE_SEEK(_posix_file_seek)
     return true;
 }
 
-priv CX_FILE_READ_AT(_posix_file_read)
+CX_FILE_READ_AT(_posix_file_read)
 {
     isize res = pread(fd.i, buf, size, off);
     if (res < 0) {
@@ -441,7 +441,7 @@ priv CX_FILE_READ_AT(_posix_file_read)
     return true;
 }
 
-priv CX_FILE_WRITE_AT(_posix_file_write)
+CX_FILE_WRITE_AT(_posix_file_write)
 {
     isize res;
     i64 cur_off = 0;
@@ -463,12 +463,12 @@ priv CX_FILE_WRITE_AT(_posix_file_write)
     return true;
 }
 
-priv CX_FILE_CLOSE(_posix_file_close)
+CX_FILE_CLOSE(_posix_file_close)
 {
     close(fd.i);
 }
 
-priv noinln CX_FILE_OPEN(_posix_file_open)
+noinln CX_FILE_OPEN(_posix_file_open)
 {
     if (fd == null || name == null) {
         return FileError_Invalid;
@@ -507,7 +507,7 @@ priv noinln CX_FILE_OPEN(_posix_file_open)
     return FileError_None;
 }
 
-priv cons fn default_ops() noexce -> FileOperations
+cons fn _default_ops() noexce -> FileOperations
 {
     return FileOperations{
         .read_at = _posix_file_read,
@@ -517,7 +517,7 @@ priv cons fn default_ops() noexce -> FileOperations
     };
 }
 
-priv fn file_standard_default(FileStandardType type) noexce -> File
+fn _file_standard_default(FileStandardType type) noexce -> File
 {
     FileDescriptor fd{};
 
@@ -537,24 +537,24 @@ priv fn file_standard_default(FileStandardType type) noexce -> File
     }
 
     return File{
-        .ops = default_ops(),
+        .ops = _default_ops(),
         .fd = fd,
         .name = null,
         .mtime = {},
     };
 }
 
-priv File _file_standard[FileStandard_Count] = {
-    file_standard_default(FileStandard_Input),
-    file_standard_default(FileStandard_Output),
-    file_standard_default(FileStandard_Error),
+odef File _file_standard[FileStandard_Count] = {
+    _file_standard_default(FileStandard_Input),
+    _file_standard_default(FileStandard_Output),
+    _file_standard_default(FileStandard_Error),
 };
 
-priv fn file_set_standard_to_default() noexce -> void
+fn _file_set_standard_to_default() noexce -> void
 {
-    _file_standard[FileStandard_Input] = file_standard_default(FileStandard_Input);
-    _file_standard[FileStandard_Output] = file_standard_default(FileStandard_Output);
-    _file_standard[FileStandard_Error] = file_standard_default(FileStandard_Error);
+    _file_standard[FileStandard_Input] = _file_standard_default(FileStandard_Input);
+    _file_standard[FileStandard_Output] = _file_standard_default(FileStandard_Output);
+    _file_standard[FileStandard_Error] = _file_standard_default(FileStandard_Error);
 }
 
 inln fn file_last_write_time(cstring fpath) noexce -> FileTime
@@ -571,7 +571,7 @@ inln fn file_last_write_time(cstring fpath) noexce -> FileTime
 
 #endif
 
-inln priv fn file_standard() noexce -> File*
+inln fn _file_standard_data() noexce -> File*
 {
     return _file_standard;
 }
@@ -623,7 +623,7 @@ fn file_open_mode(File* file, FileMode mode, cstring name) noexce -> FileError
         return err;
     }
 
-    err = file_new(file, file->fd, default_ops(), name);
+    err = file_new(file, file->fd, _default_ops(), name);
     if (err != FileError_None) {
         file->ops.close(file->fd);
         return err;

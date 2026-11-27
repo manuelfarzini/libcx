@@ -24,8 +24,8 @@ struct TypeSeq<>
     using Head = TypeSeqEnd;
     using Rest = TypeSeq<>;
 
-    onedef glob cons bool empty = true;
-    onedef glob cons isize size = 0;
+    odef glob cons bool empty = true;
+    odef glob cons isize size = 0;
 };
 
 template<typename H, typename... Rs>
@@ -34,31 +34,31 @@ struct TypeSeq<H, Rs...>
     using Head = H;
     using Rest = TypeSeq<Rs...>;
 
-    onedef glob cons bool empty = false;
-    onedef glob cons isize size = 1 + sizeof...(Rs);
+    odef glob cons bool empty = false;
+    odef glob cons isize size = 1 + sizeof...(Rs);
 };
 
 CX_CONCEPT_GEN_TEMPL(TypeSeq, is_type_seq, SomeTypeSeq, typename... Ts, Ts...);
 
 template<typename... Ts>
-onedef cons isize size_of_tseq = TypeSeq<Ts...>::size;
+odef cons isize size_of_tseq = TypeSeq<Ts...>::size;
 
 template<typename> proposition cx__always_false = false;  // TODO:(manu) to be moved
 
 // Homogeneous type sequence
 
 template<SomeTypeSeq Seq>
-cons fn cx__tseq_is_homo() -> bool
+cons fn _tseq_is_homo() -> bool
 {
     if constexpr (Seq::empty || Seq::Rest::empty) {
         return true;
     } else {  // XXX:(manu) or cvref ???
         return same_as<typename Seq::Head, typename Seq::Rest::Head> &&
-               cx__tseq_is_homo<typename Seq::Rest>();
+               _tseq_is_homo<typename Seq::Rest>();
     }
 }
 
-template<SomeTypeSeq Seq> proposition tseq_is_homo = cx__tseq_is_homo<Seq>();
+template<SomeTypeSeq Seq> proposition tseq_is_homo = _tseq_is_homo<Seq>();
 
 template<typename... Ts> proposition va_is_homo = tseq_is_homo<TypeSeq<Ts...>>;
 
@@ -92,7 +92,7 @@ using TypeAtVa = TypeAt<Idx, TypeSeq<Ts...>>;
 // Index of a given type in a type sequence
 
 template<typename T, SomeTypeSeq Seq>
-comp fn cx__type_idx_of() -> isize
+comp fn _type_idx_of() -> isize
 {
     if constexpr (Seq::empty) {
         static_assert(cx__always_false<T>, "type_idx type not found in TypeSeq");
@@ -100,12 +100,12 @@ comp fn cx__type_idx_of() -> isize
     } else if constexpr (same_as<T, typename Seq::Head>) {
         return isize{0};
     } else {
-        return isize{1} + cx__type_idx_of<T, typename Seq::Rest>();
+        return isize{1} + _type_idx_of<T, typename Seq::Rest>();
     }
 }
 
 template<typename T, SomeTypeSeq Seq>
-onedef cons isize type_idx = cx__type_idx_of<T, Seq>();
+odef cons isize type_idx = _type_idx_of<T, Seq>();
 
 // Integer sequence
 
@@ -113,7 +113,7 @@ template<SomeIntegral Int, Int... Is>
 struct IntegerSeq
 {
     using Elem = Int;
-    onedef glob cons isize size = sizeof...(Is);
+    odef glob cons isize size = sizeof...(Is);
 };
 
 CX_CONCEPT_GEN_TEMPL(IntegerSeq, is_integer_seq, SomeIntegerSeq, VA_(SomeIntegral Int, Int... Is),

@@ -3,6 +3,7 @@
 #include "libcx/arr/multi_array.hh"
 #include "libcx/arr/static_array.hh"
 #include "libcx/arr/slice.hh"
+#include "libcx/mem/arena.hh"
 
 namespace cx {
 
@@ -117,7 +118,8 @@ intern fn array_test_allocator_proc(
     if (mode == AllocMode_Free && state.fail_free) {
         return {old_ptr, AllocErr_InvalidMode};
     }
-    return heap_allocator_proc(null, mode, size, align, old_ptr, old_size, flags);
+    auto a = heap_allocator();
+    return a.call(a.data, mode, size, align, old_ptr, old_size, flags);
 }
 
 CX_TEST_DEFINE(dynamic_array_operations)
@@ -237,8 +239,9 @@ CX_TEST_DEFINE(dynamic_array_failures)
 
 CX_TEST_DEFINE(dynamic_array_arena)
 {
+    u8 backing[4096];
     Arena arena{};
-    cx_assert_hard(!arena_init(arena, 4096), "Arena init failed");
+    arena_init(arena, slice(backing));
     auto alc = arena_allocator(arena);
     auto [arr, err] = make<i32>(16, alc);
     cx_assert_hard(!err && !resize(arr, isize(16)), "Arena allocation failed");
@@ -264,7 +267,7 @@ CX_TEST_DEFINE(dynamic_array_arena)
                    "Arena free lost ownership");
     cx_assert_hard(reserve(arr, isize(4096)) == AllocErr_Exhausted && arr.buf == ptr,
                    "Arena failure changed state");
-    cx_assert_hard(!arena_deinit(arena), "Arena cleanup failed");
+    arena_deinit(arena);
 }
 #endif
 

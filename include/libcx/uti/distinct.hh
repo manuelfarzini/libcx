@@ -8,8 +8,8 @@ struct Distinct
 {
     using Type = T;
     T value;
-    onedef Distinct() = default;
-    onedef Distinct(T v) : value(v)
+    odef Distinct() = default;
+    odef Distinct(T v) : value(v)
     {
     }
 };

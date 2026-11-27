@@ -2,6 +2,7 @@
 #include "libcx/arr/dynamic_array.hh"
 #include "libcx/arr/inline_array.hh"
 #include "libcx/arr/multi_array.hh"
+#include "libcx/mem/arena.hh"
 #include "libcx/arr/static_array.hh"
 #include "libcx/uti/defer.hh"
 
@@ -34,7 +35,8 @@ intern fn fault_proc(
     } else if (mode == AllocMode_Free && fault.fail_free) {
         return {old_ptr, AllocErr_InvalidMode};
     }
-    return heap_allocator_proc(null, mode, size, align, old_ptr, old_size, flags);
+    auto a = heap_allocator();
+    return a.call(a.data, mode, size, align, old_ptr, old_size, flags);
 }
 
 intern fn empty_and_full(TestState& test) noexce -> void
@@ -172,9 +174,10 @@ intern fn array_slice_pipeline(TestState& test) noexce -> void
     CX_CHECK(test, copy(slice(fixed, 1, 4), slice(fixed, 0, 3)) == 3);
     CX_CHECK(test, fixed[0] == 1 && fixed[1] == 1 && fixed[2] == 2 && fixed[3] == 3);
 
+    u8 backing[4096];
     Arena arena{};
-    CX_REQUIRE(test, !arena_init(arena, 4096));
-    defer(CX_CHECK(test, !arena_deinit(arena)));
+    arena_init(arena, slice(backing));
+    defer(arena_deinit(arena));
     auto alc = arena_allocator(arena);
     auto [arr, err] = make<i32>(0, alc);
     CX_REQUIRE(test, !err && !append(arr, slice(fixed)));

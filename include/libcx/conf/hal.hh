@@ -280,6 +280,7 @@
 #    include <errno.h>
 #    include <fcntl.h>
 #    include <pthread.h>
+#    include <sched.h>
 #    include <signal.h>
 #    ifndef _ISOC11_SOURCE
 #        define _ISOC11_SOURCE 1

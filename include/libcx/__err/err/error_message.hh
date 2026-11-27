@@ -24,8 +24,8 @@ CX_CONCEPT_GEN(ErrorPointer, is_error_pointer, CErrorPointer);
 #define IError_Message cx::err::CIErrorMessage auto
 #define Error_Message cx::err::CErrorMessage auto
 #define Error_Pointer cx::err::CErrorPointer auto
-inln cons priv fn __ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*;
-inln cons priv fn __ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*;
+inln cons fn _ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*;
+inln cons fn _ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*;
 
 // Declarations
 
@@ -95,7 +95,7 @@ struct ErrorPointer
     cons ~ErrorPointer() noexce
     {
         if (ptr) {
-            free(err::priv__ptr_untag(ptr));
+            free(err::_ptr_untag(ptr));
         }
     }
 
@@ -116,13 +116,13 @@ struct ErrorPointer
 };
 
 /// Tags the given pointer to error message with the given `tag`.
-inln cons priv fn __ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*
+inln cons fn _ptr_tag(IErrorMessage* ptr, ErrorTag tag) noexce -> IErrorMessage*
 {
     return mem::ptr_tag<IErrorMessage*>(ptr, tag);
 }
 
 /// Removes the tag from the given pointer to error message.
-inln cons priv fn __ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*
+inln cons fn _ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*
 {
     return mem::ptr_untag<IErrorMessage*>(ptr, ErrorTagMask);
 }

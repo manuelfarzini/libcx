@@ -1,4 +1,12 @@
-#include "number.hh"
+/** @file libcx/fmt/number.hh **/
+
+#ifndef CX_FMT_NUMBER_HH
+#define CX_FMT_NUMBER_HH
+
+#include "libcx/conf/hal.hh"
+#include "libcx/conf/macro.hh"
+#include "libcx/fmt/decimal.hh"
+#include "libcx/uti/tuple.hh"
 
 namespace cx {
 inline namespace fmt {
@@ -14,7 +22,7 @@ struct ExactDecimal
 
 // A binary64 integer significand times 2^exponent. For a negative exponent,
 // 2^-k = 5^k * 10^-k. Base 10^9 limbs keep all products within u64.
-priv fn _exact_decimal(ExactDecimal& dec, u64 significand, i32 exponent) noexce -> void
+fn _exact_decimal(ExactDecimal& dec, u64 significand, i32 exponent) noexce -> void
 {
     if (significand == 0) {
         dec.digits[0] = '0';
@@ -68,7 +76,7 @@ priv fn _exact_decimal(ExactDecimal& dec, u64 significand, i32 exponent) noexce 
     dec.point = dec.len + (exponent < 0 ? exponent : 0);
 }
 
-priv fn _round_decimal(ExactDecimal& dec, i32 keep) noexce -> void
+fn _round_decimal(ExactDecimal& dec, i32 keep) noexce -> void
 {
     if (keep >= dec.len) {
         return;
@@ -106,7 +114,7 @@ priv fn _round_decimal(ExactDecimal& dec, i32 keep) noexce -> void
 }
 
 // Copies a subrange of decimal digits with implicit zeros outside the significand.
-priv fn _decimal_span(char* dst, ExactDecimal const& dec, i32 start, i32 n) noexce -> void
+fn _decimal_span(char* dst, ExactDecimal const& dec, i32 start, i32 n) noexce -> void
 {
     if (start < 0) {
         i32 zeros = -start < n ? -start : n;
@@ -130,7 +138,7 @@ priv fn _decimal_span(char* dst, ExactDecimal const& dec, i32 start, i32 n) noex
 
 // For common fixed-precision outputs, round the scaled binary rational directly.
 // 53 significand bits plus 19 powers of five fit in 98 bits.
-priv fn _fixed64(
+fn _fixed64(
     u64 significand, i32 exponent, i32 precision, b32 point, char* dst
 ) noexce -> isize {
     if (precision > 19) {
@@ -190,7 +198,7 @@ priv fn _fixed64(
 
 #endif
 
-noinln priv fn _float_exact(
+noinln fn _float_exact(
     u64 significand, i32 exponent, char verb, i32 precision, b32 point, char* dst
 ) noexce -> isize {
     ExactDecimal dec;
@@ -243,7 +251,7 @@ noinln priv fn _float_exact(
     return p - dst;
 }
 
-proc cx__float_digits(
+CX_HIDE fn _float_digits(
     f64 value, char verb, i32 precision, b32 point, char* buf, b32 short_form
 ) noexce -> Res<isize, b32> {
     u64 bits;
@@ -271,5 +279,6 @@ proc cx__float_digits(
     return {_float_exact(significand, exponent, verb, precision, point, buf), negative};
 }
 
-}  // namespace fmt
-}  // namespace cx
+}       // namespace fmt
+}       // namespace cx
+#endif  // CX_FMT_NUMBER_HH

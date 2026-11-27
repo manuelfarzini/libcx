@@ -8,17 +8,17 @@
 namespace cx {
 inline namespace io {
 
-onedef cons ErrorCode IoErr_Unsupported    = 6;
-onedef cons ErrorCode IoErr_NotFound       = 7;
-onedef cons ErrorCode IoErr_AlreadyExists  = 8;
-onedef cons ErrorCode IoErr_Permission     = 9;
-onedef cons ErrorCode IoErr_WouldBlock     = 10;
-onedef cons ErrorCode IoErr_NoSpace        = 11;
-onedef cons ErrorCode IoErr_InvalidHandle  = 12;
-onedef cons ErrorCode IoErr_BrokenPipe     = 13;
-onedef cons ErrorCode IoErr_Interrupted    = 14;
-onedef cons ErrorCode IoErr_EndOfStream    = 15;
-onedef cons ErrorCode IoErr_NoProgress     = 16;
+odef cons ErrorCode IoErr_Unsupported    = 6;
+odef cons ErrorCode IoErr_NotFound       = 7;
+odef cons ErrorCode IoErr_AlreadyExists  = 8;
+odef cons ErrorCode IoErr_Permission     = 9;
+odef cons ErrorCode IoErr_WouldBlock     = 10;
+odef cons ErrorCode IoErr_NoSpace        = 11;
+odef cons ErrorCode IoErr_InvalidHandle  = 12;
+odef cons ErrorCode IoErr_BrokenPipe     = 13;
+odef cons ErrorCode IoErr_Interrupted    = 14;
+odef cons ErrorCode IoErr_EndOfStream    = 15;
+odef cons ErrorCode IoErr_NoProgress     = 16;
 
 }       // namespace io
 }       // namespace cx

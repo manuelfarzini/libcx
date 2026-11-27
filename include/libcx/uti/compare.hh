@@ -128,12 +128,12 @@ struct Geq
     }
 };
 
-onedef cons Eq eq{};
-onedef cons Neq neq{};
-onedef cons Lne lne{};
-onedef cons Leq leq{};
-onedef cons Gne gne{};
-onedef cons Geq geq{};
+odef cons Eq eq{};
+odef cons Neq neq{};
+odef cons Lne lne{};
+odef cons Leq leq{};
+odef cons Gne gne{};
+odef cons Geq geq{};
 
 }       // namespace uti
 }       // namespace cx

@@ -71,7 +71,7 @@ inln cons fn multi_align_up_next(isize off, isize num) noexce -> isize
 }
 
 template<typename T>
-inln priv cons fn _multi_bind_row(mutaptr& ptr, isize cap) noexce -> T*
+inln cons fn _multi_bind_row(mutaptr& ptr, isize cap) noexce -> T*
 {
     T* row = cast(T*, align_up<T>(ptr));
     ptr = row + cap;
@@ -166,7 +166,7 @@ inln fn multi_mem_copy(mutaptr dst, readptr src, isize num) noexce -> void
     - `num` does not exceed either capacity.
 **/
 template<PassiveType... Ts>
-inln priv fn _multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num) noexce -> void
+inln fn _multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize num) noexce -> void
 {
     isize sizes[] = {size_of(Ts)...};
     isize aligns[] = {align_of(Ts)...};
@@ -189,7 +189,7 @@ inln priv fn _multi_relayout(mutaptr ptr, isize old_cap, isize new_cap, isize nu
 }
 
 template<PassiveType T, bool zero>
-inln priv fn _multi_init_row(
+inln fn _multi_init_row(
     mutaptr ptr, isize& off, isize cap, isize beg, isize num
 ) noexce -> ErrorCode {
     off = align_up(off, align_of(T));
@@ -278,7 +278,7 @@ inln fn multi_mem_zero(mutaptr ptr, isize cap, isize beg, isize num) noexce -> v
     - Violating a requirement triggers a soft assertion.
 **/
 template<typename... Ts>
-inln priv fn _multi_assert_capacity(isize cap) noexce -> void
+inln fn _multi_assert_capacity(isize cap) noexce -> void
 {
     cx_assert(cap > 0);
     cx_unused(multi_size_of<Ts...>(cap));

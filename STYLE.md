@@ -71,7 +71,7 @@
 - Code-generation and uppercase macros: `CX_UPPER_CASE`.
 - Internal implementation macros: `CX__UPPER_CASE` or `cx__snake_case`.
 - Semantic keyword aliases are exceptions to ordinary macro naming conventions.
-- Use `priv` and a leading underscore for private implementation procedures. Use `intern` without an underscore for other internal-linkage procedures, such as test cases. Public procedures use neither.
+- Name private implementation procedures with one leading underscore. Use `intern` only for intentional internal linkage, such as in test cases.
 - Prefer names that describe semantics rather than implementation mechanisms.
 - Avoid unnecessary suffixes such as `_native`, `_raw`, or `_impl` when they do not add a useful distinction.
 - Use `buf` consistently for array-like buffer members where appropriate.
@@ -119,7 +119,7 @@
 ## 7. Function signatures
 
 - Use the conventional libcx signature structure with semantic keywords and trailing return types.
-- Put attributes before linkage and other declaration keywords, for example `noinln intern fn helper()` and `inln priv fn _helper()`.
+- Put attributes before linkage and other declaration keywords, for example `noinln intern fn helper()` and `inln fn _helper()`.
 - Count the entire signature, including indentation, attributes, qualifiers, return type, and constraints; the 100-column limit is inclusive. Consider the template declaration independently.
 - If the complete signature fits on one line, keep it there and put `{` on the following line.
 - If only `with` causes overflow, keep the remaining signature on one line, move `with` to a separate line indented four spaces, and put `{` on the following line.
@@ -257,10 +257,9 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 
 ## 10. Semantic macros and language utilities
 
-- Preserve existing aliases such as `fn`, `cons`, `inln`, `noexce`, `onedef`, `priv`, and `intern`.
-- Prefer `fn` for ordinary function declarations.
-- Use `func` for function types where appropriate.
-- Use `onedef` for variable definitions.
+- Use `fn` (`inline auto`) for functions and reserve `proc` (`auto`) for function types and pointers.
+- Use `odef` (`inline`) for shared variable definitions and `odef thread_local` for shared per-thread definitions.
+- Preserve semantic aliases such as `cons`, `inln`, `noinln`, `noexce`, and `intern`. `CX_HIDE` controls symbol visibility, not linkage.
 - Avoid replacing semantic macros with ordinary C++ syntax without a concrete reason.
 - Use libcx's existing casting, forwarding, ownership, and type-utility facilities.
 - Prefer `int(x)` and similar function-style casts when valid. Otherwise use `cast(T, x)`. Do not spell raw `(T)x` or use named C++ casts. An unevaluated language trait may name the exact cast it tests.
@@ -279,7 +278,7 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Modules normally use `inline namespace <module>`.
 - Foundational traits, concepts, and comparable utilities may be declared directly in `namespace cx`.
 - Do not introduce unnecessary nested namespaces.
-- Free functions exposed within `cx` do not need a `cx_` prefix.
+- Free functions exposed within `cx` do not need a `cx_` prefix. The Odin-style allocation procedures `cx_new`, `cx_make`, `cx_free`, and `cx_delete` intentionally retain it.
 - Keep module names singular.
 - Keep module boundaries cohesive.
 - Avoid splitting tightly related functionality across numerous files.
@@ -363,8 +362,8 @@ not authorization to add the named APIs. Control-flow bracing remains a separate
 - Preserve existing values during reallocation.
 - Respect allocator limitations rather than concealing unsupported operations.
 - Define representation invariants through helpers such as `rep_ok`.
-- Name private invariant helpers with a leading underscore and mark them `priv`.
-- Preserve minimum-capacity policies where established, such as 16 elements for `DynamicArray`.
+- Name private invariant helpers with one leading underscore.
+- Preserve minimum-capacity policies where established, such as 16 elements for `make` on `DynamicArray`. `cx_make` uses exact capacities.
 - Keep operator overloading minimal.
 - Keep iterator-related member functions minimal until the iterator API is reviewed.
 

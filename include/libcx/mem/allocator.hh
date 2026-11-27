@@ -16,9 +16,9 @@ inline namespace mem {
 
 using AllocFlag = u32;
 
-onedef cons AllocFlag AllocFlag_None    = 0;
-onedef cons AllocFlag AllocFlag_Zero    = BIT<0>;
-onedef cons AllocFlag AllocFlag_Default = AllocFlag_Zero;
+odef cons AllocFlag AllocFlag_None    = 0;
+odef cons AllocFlag AllocFlag_Zero    = BIT<0>;
+odef cons AllocFlag AllocFlag_Default = AllocFlag_Zero;
 
 enum AllocMode : u8
 {
@@ -46,8 +46,8 @@ using AllocProc = proc (*)(
     @inf
     - Supported operations and failure behavior are allocator-specific.
     - Resize receives the previous allocation extent, not the logical length of an object.
-    - For an unsized free, `old_size` and `align` are both zero. An allocator requiring
-      this metadata rejects the operation without releasing the allocation.
+    - For free, `align` is zero. `old_size` is zero for an unsized free and the allocation
+      extent for a sized free. An allocator may reject unsupported requests.
 **/
 struct Allocator
 {
@@ -62,6 +62,8 @@ struct Allocator
     - `size`: the requested storage size [B].
     - `align`: the required alignment [B].
     - `flags`: the allocation options.
+    @req
+    - `align` is a positive power of two.
     @ret
     - `ptr, none` if the allocation succeeds.
     - `null, err` if the allocation fails.
@@ -75,6 +77,7 @@ inln fn mem_alloc(
     if (size <= 0) {
         return {null, Err_InvalidArg};
     }
+    cx_assert(align > 0 && (align & (align - 1)) == 0);
     return a.call(a.data, AllocMode_Alloc, size, align, null, 0, flags);
 }
 
@@ -92,19 +95,24 @@ inln fn mem_alloc(
 **/
 inln fn mem_free(Allocator a, mutaptr ptr) noexce -> Res<mutaptr, ErrorCode>
 {
+    if (ptr == null) {
+        return {null, none};
+    }
     return a.call(a.data, AllocMode_Free, 0, 0, ptr, 0, AllocFlag_None);
 }
 
 /**
-    Releases storage with its known allocation extent and alignment.
+    Releases storage with its known allocation extent.
     @req
-    - `ptr`, `size` [B], and `align` [B] describe a live allocation belonging to `a`.
-      `size` is the allocation extent, not the logical size of a shorter object in it.
+    - A non-null `ptr` belongs to `a`. `size` [B] is its positive allocation extent.
 **/
-inln fn mem_free(
-    Allocator a, mutaptr ptr, isize size, isize align
-) noexce -> Res<mutaptr, ErrorCode> {
-    return a.call(a.data, AllocMode_Free, 0, align, ptr, size, AllocFlag_None);
+inln fn mem_free_size(Allocator a, mutaptr ptr, isize size) noexce -> Res<mutaptr, ErrorCode>
+{
+    if (ptr == null) {
+        return {null, none};
+    }
+    cx_assert(size > 0);
+    return a.call(a.data, AllocMode_Free, 0, 0, ptr, size, AllocFlag_None);
 }
 
 /**
@@ -116,6 +124,8 @@ inln fn mem_free(
     - `new_size`: the requested storage size [B].
     - `align`: the required alignment [B].
     - `flags`: the resize options.
+    @req
+    - `align` is a positive power of two.
     @ret
     - `new_ptr, none` if the resize succeeds.
     - `ptr, err` if the resize fails and the allocator preserves the original storage.
@@ -134,6 +144,7 @@ inln fn mem_resize(
     if (ptr == null) {
         return mem_alloc(a, new_size, align, flags);
     }
+    cx_assert(align > 0 && (align & (align - 1)) == 0);
     return a.call(a.data, AllocMode_Resize, new_size, align, ptr, old_size, flags);
 }
 
@@ -149,13 +160,6 @@ inln fn mem_free_all(Allocator a) noexce -> Res<mutaptr, ErrorCode>
 {
     return a.call(a.data, AllocMode_FreeAll, 0, 0, null, 0, AllocFlag_None);
 }
-
-// TODO:(manu) Integrate functionality.
-// inln fn mem_free_size(Allocator a, mutaptr ptr, isize size) noexce -> Res<mutaptr, ErrorCode>
-// {
-//     cx_unused(size);
-//     return mem_free(a, ptr);
-// }
 
 // Heap allocator
 
@@ -241,7 +245,7 @@ inln fn heap_free(mutaptr ptr) noexce -> void
     - If zeroing fails during resize, the manual and POSIX strategies preserve the original
       storage. The CRT strategy releases the resized block.
 **/
-fn heap_allocator_proc(
+fn _heap_allocator_proc(
     mutaptr    data,
     AllocMode  mode,
     isize      size,
@@ -263,6 +267,9 @@ fn heap_allocator_proc(
             // cx_assert(is_power_of_two(align) && "`align` must be a power of 2");
 #if CX_MANUAL_HEAP_ALLOC
             // Manual heap allocation layout: [padding: 0..align-1][base_ptr][alloced_mem]
+            if (align - 1 > ISIZE_MAX - PTR_SIZE - size) {
+                return {null, AllocErr_Exhausted};
+            }
             isize space = PTR_SIZE + (align - 1) + size;
             mutaptr base = heap_alloc(space, flags);
             if (base == null) {
@@ -318,7 +325,7 @@ fn heap_allocator_proc(
             return {null, none};
         case AllocMode_Resize: {
             if (old_ptr == null) {
-                return heap_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
+                return _heap_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
             }
             if (size <= 0 || old_size < 0) {
                 return {old_ptr, Err_InvalidArg};
@@ -327,7 +334,7 @@ fn heap_allocator_proc(
                 return {old_ptr, none};
             }
 #if CX_MANUAL_HEAP_ALLOC
-            auto [new_ptr, err] = heap_allocator_proc(
+            auto [new_ptr, err] = _heap_allocator_proc(
                 data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
             )
                 or_return {old_ptr, err};
@@ -337,12 +344,12 @@ fn heap_allocator_proc(
             }
             if (flags & AllocFlag_Zero) {
                 err = mem_zero(ptr_add(new_ptr, old_size), size - old_size) or_else {
-                    heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
+                    _heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
                     return {old_ptr, err};
                 }
             }
 
-            heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
+            _heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
             return {new_ptr, none};
 #elif CX_SYSTEM_WIN
             if (align < DEF_ALIGN) {
@@ -361,7 +368,7 @@ fn heap_allocator_proc(
             }
             return {ptr, none};
 #else
-            auto [new_ptr, err] = heap_allocator_proc(
+            auto [new_ptr, err] = _heap_allocator_proc(
                 data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
             )
                 or_return {old_ptr, err};
@@ -371,12 +378,12 @@ fn heap_allocator_proc(
             }
             if (flags & AllocFlag_Zero) {
                 err = mem_zero(ptr_add(new_ptr, old_size), size - old_size) or_else {
-                    heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
+                    _heap_allocator_proc(data, AllocMode_Free, 0, 0, new_ptr, 0, AllocFlag_None);
                     return {old_ptr, err};
                 }
             }
 
-            heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
+            _heap_allocator_proc(data, AllocMode_Free, 0, 0, old_ptr, 0, AllocFlag_None);
             return {new_ptr, none};
 #endif
         }
@@ -393,212 +400,28 @@ fn heap_allocator_proc(
 **/
 inln fn heap_allocator() noexce -> Allocator
 {
-    return {heap_allocator_proc, null};
+    return {_heap_allocator_proc, null};
 }
 
-// Arena allocator
-
-// TODO:(manu) Extend functionality in relation with threads, virtual memory and context.
-
-/**
-    An arena over fixed backing storage with a bump position.
-    @rep
-    - `data`: the backing storage.
-    - `cap`: the backing storage capacity [B].
-    - `pos`: the offset of the next allocation [B].
-    @inv
-    - `0 <= pos <= cap`.
-    - `data` is non-null when `cap` is nonzero.
-    @inf
-    - Individual frees are unsupported.
-    - Only the latest allocation can resize in place.
-**/
-struct Arena
+inln fn default_allocator() noexce -> Allocator
 {
-    byteptr  data{};
-    isize    cap{};
-    isize    pos{};
-};
-
-/**
-    Allocates backing storage for an arena.
-    @arg
-    - `arena`: the arena to initialize.
-    - `cap`: the requested backing storage capacity [B].
-    @ret
-    - `none` if the storage is allocated.
-    - `Err_InvalidArg` if `cap` is non-positive.
-    - The allocation error if the heap allocator cannot provide the storage.
-    @req
-    - `arena` does not currently own backing storage.
-    @inf
-    - On failure, the arena fields are unchanged.
-**/
-fn arena_init(Arena& arena, isize cap) noexce -> ErrorCode
-{
-    auto [ptr, err] = mem_alloc(heap_allocator(), cap, DEF_ALIGN, AllocFlag_None)
-        or_return err;
-    arena.data = byteptr(ptr);
-    arena.cap = cap;
-    arena.pos = 0;
-    return none;
+    return heap_allocator();
 }
 
-/**
-    Releases the arena backing storage and resets its fields.
-    @arg
-    - `arena`: the arena to deinitialize.
-    @ret
-    - `none` if the storage is released.
-    - The heap allocator error if releasing the storage fails.
-    @inf
-    - The arena fields are reset even when release fails.
-**/
-fn arena_deinit(Arena& arena) noexce -> ErrorCode
-{
-    auto [_, err] = mem_free(heap_allocator(), arena.data);
-    arena.data = null;
-    arena.cap = 0;
-    arena.pos = 0;
-    return err;
+/** Allocates storage for one passive value without running C++ initializers. **/
+template<PassiveType T>
+fn cx_new(
+    Allocator a = default_allocator(), AllocFlag flags = AllocFlag_Default
+) noexce -> Res<T*, ErrorCode> {
+    auto [ptr, err] = mem_alloc(a, size_of(T), align_of(T), flags)
+        or_return {null, err};
+    return {cast(T*, ::memmove(ptr, ptr, sizeof(T))), none};
 }
 
-/**
-    Handles allocation, release, resize, and bulk-reset requests for an arena.
-    @arg
-    - `data`: a pointer to the arena state.
-    - `mode`: the requested allocator operation.
-    - `size`: the requested storage size [B].
-    - `align`: the required alignment [B].
-    - `old_ptr`: the existing storage for resize, or `null` for allocation.
-    - `old_size`: the existing storage size for resize [B].
-    - `flags`: the allocation or resize options.
-    @req
-    - `data` points to a valid `Arena`.
-    - `align` is a power of two.
-    - For resize, `old_ptr` was returned by this arena and `old_size` matches its size.
-    @ret
-    - `ptr, none` if allocation or resize succeeds.
-    - `null, none` if bulk reset succeeds.
-    - `null, Err_InvalidArg` if allocation is requested with non-positive `size`
-      or the arena is uninitialized.
-    - `old_ptr, Err_InvalidArg` if resize is requested with non-positive `size`
-      or negative `old_size`.
-    - `null, AllocErr_Exhausted` if an allocation exceeds the remaining capacity.
-    - `old_ptr, AllocErr_Exhausted` if a resize exceeds the remaining capacity.
-    - `null, AllocErr_InvalidMode` if individual storage is released.
-    - `null, err` if zeroing fails during allocation.
-    - `old_ptr, err` if zeroing fails during manual or POSIX resize.
-    - `null, err` if zeroing fails during CRT resize.
-    @inf
-    - The most recent allocation can resize in place.
-    - An older allocation grows by allocating new storage and copying its live bytes.
-    - A failed resize preserves the original allocation and arena position.
-**/
-fn arena_allocator_proc(
-    mutaptr    data,
-    AllocMode  mode,
-    isize      size,
-    isize      align,
-    mutaptr    old_ptr,
-    isize      old_size,
-    AllocFlag  flags
-) noexce -> Res<mutaptr, ErrorCode> {
-    Arena& arena = *cast(Arena*, data);
-    switch (mode) {
-        case AllocMode_Alloc: {
-            if (size <= 0 || arena.data == null) {
-                return {null, Err_InvalidArg};
-            }
-            if (align < DEF_ALIGN) {
-                align = DEF_ALIGN;
-            }
-            // XXX:(manu)
-            // cx_assert(is_power_of_two(align) && "`align` must be a power of 2");
-
-            byteptr base = arena.data + arena.pos;
-            uptr aligned = align_up(uptr(base), align);
-            isize offset = isize(aligned - uptr(arena.data));
-            if (offset > arena.cap || size > arena.cap - offset) {
-                return {null, AllocErr_Exhausted};
-            }
-
-            mutaptr ptr = arena.data + offset;
-            if (flags & AllocFlag_Zero) {
-                auto err = mem_zero(ptr, size)
-                    or_return {null, err};
-            }
-            arena.pos = offset + size;
-            return {ptr, none};
-        }
-        case AllocMode_Free:
-            return {null, AllocErr_InvalidMode};
-        case AllocMode_Resize: {
-            if (old_ptr == null) {
-                return arena_allocator_proc(data, AllocMode_Alloc, size, align, null, 0, flags);
-            }
-            if (size <= 0 || old_size < 0) {
-                return {old_ptr, Err_InvalidArg};
-            }
-
-            // Resize the most recent allocation in place.
-            if (byteptr(old_ptr) + old_size == arena.data + arena.pos) {
-                if (size > old_size) {
-                    isize extra = size - old_size;
-                    if (extra > arena.cap - arena.pos) {
-                        return {old_ptr, AllocErr_Exhausted};
-                    }
-                    if (flags & AllocFlag_Zero) {
-                        auto err = mem_zero(ptr_add(old_ptr, old_size), extra)
-                            or_return {old_ptr, err};
-                    }
-                    arena.pos += extra;
-                } else {
-                    arena.pos -= old_size - size;
-                }
-                return {old_ptr, none};
-            }
-
-            if (size <= old_size) {
-                return {old_ptr, none};
-            }
-
-            isize prev_pos = arena.pos;
-            auto [ptr, err] = arena_allocator_proc(
-                data, AllocMode_Alloc, size, align, null, 0, flags & ~AllocFlag_Zero
-            )
-                or_return {old_ptr, err};
-
-            if (old_size > 0) {
-                mem_copy(ptr, old_ptr, old_size);
-            }
-            if (flags & AllocFlag_Zero) {
-                err = mem_zero(ptr_add(ptr, old_size), size - old_size) or_else {
-                    arena.pos = prev_pos;
-                    return {old_ptr, err};
-                }
-            }
-            return {ptr, none};
-        }
-        case AllocMode_FreeAll:
-            arena.pos = 0;
-            return {null, none};
-    }
-    cx_unreachable;
-}
-
-/**
-    Creates an allocator interface handle backed by an arena.
-    @arg
-    - `a`: the arena used to handle allocator requests.
-    @ret
-    - An allocator interface handle whose context points to `a`.
-    @req
-    - `a` remains alive while the allocator handle is in use.
-**/
-inln fn arena_allocator(Arena& a) noexce -> Allocator
+/** Releases raw storage without destroying the object it may contain. **/
+inln fn cx_free(mutaptr ptr, Allocator a = default_allocator()) noexce -> ErrorCode
 {
-    return {arena_allocator_proc, mutaptr(&a)};
+    return mem_free(a, ptr).e1;
 }
 
 }       // namespace mem

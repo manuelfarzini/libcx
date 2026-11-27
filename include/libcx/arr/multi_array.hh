@@ -1,6 +1,8 @@
 #ifndef CX_ARR_MULTI_ARRAY_HH
 #define CX_ARR_MULTI_ARRAY_HH
 
+#include "libcx/arr/growth.hh"
+#include "libcx/arr/slice.hh"
 #include "libcx/concept/type.hh"
 #include "libcx/conf/prelude.hh"
 #include "libcx/arr/macro.hh"
@@ -35,7 +37,7 @@ struct MultiArray
     using Types = TypeSeq<Ts...>;
     using Size = isize;
 
-    onedef glob cons isize rows = sizeof...(Ts);
+    odef glob cons isize rows = sizeof...(Ts);
     Tuple<Ts*...> ptrs;
     isize      len;
     isize      cap;
@@ -45,7 +47,7 @@ struct MultiArray
 CX_CONCEPT_GEN_TEMPL(MultiArray, is_multi_array, SomeMultiArray, PlainPassiveType... Ts, Ts...);
 
 template<PlainPassiveType... Ts, isize... I>
-inln priv fn _rep_ok(MultiArray<Ts...> const& arr, IndexSeq<I...>) noexce -> b32
+inln fn _rep_ok(MultiArray<Ts...> const& arr, IndexSeq<I...>) noexce -> b32
 {
     if (arr.len < 0 || arr.cap < 0 || arr.len > arr.cap) {
         return false;
@@ -80,7 +82,7 @@ inln priv fn _rep_ok(MultiArray<Ts...> const& arr, IndexSeq<I...>) noexce -> b32
 template<PlainPassiveType... Ts>
 inln fn make_multi_array(
     isize      cap,
-    Allocator  alc    = heap_allocator(),
+    Allocator  alc    = default_allocator(),
     AllocFlag  flags  = AllocFlag_Zero
 ) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1) {
     if (cap < 0) {
@@ -91,9 +93,51 @@ inln fn make_multi_array(
     }
     auto [ptr, err] = multi_mem_alloc<Ts...>(alc, cap, flags)
         or_return {MultiArray<Ts...>{{}, 0, 0, alc}, err};
+    multi_init_uninit<Ts...>(ptr, cap, 0, cap);
     auto arr = MultiArray<Ts...>{multi_bind<Ts...>(ptr, cap), 0, cap, alc};
     cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return {arr, none};
+}
+
+template<typename... Ts>
+odef cons isize _multi_row_stride = (size_of(Ts) + ...);
+
+template<typename... Ts>
+odef cons isize _multi_growth_limit =
+    (ISIZE_MAX - ((align_of(Ts) - 1) + ...)) / _multi_row_stride<Ts...>;
+
+template<PlainPassiveType... Ts>
+fn _make_multi_with_length(
+    TypeSeq<Ts...>, isize len, isize cap, Allocator a, AllocFlag flags
+) noexce -> Res<MultiArray<Ts...>, ErrorCode> {
+    MultiArray<Ts...> empty{{}, 0, 0, a};
+    if (len < 0 || cap < len || cap > _multi_growth_limit<Ts...>) {
+        return {empty, Err_InvalidArg};
+    }
+    auto [arr, err] = make_multi_array<Ts...>(cap, a, flags)
+        or_return {empty, err};
+    arr.len = len;
+    return {arr, none};
+}
+
+/** Allocates and sets the shape of an owned multi-array without running C++ initializers. **/
+template<SomeMultiArray Arr>
+fn cx_make(
+    isize      len,
+    isize      cap,
+    Allocator  a      = default_allocator(),
+    AllocFlag  flags  = AllocFlag_Default
+) noexce -> Res<Arr, ErrorCode> {
+    return _make_multi_with_length(typename Arr::Types{}, len, cap, a, flags);
+}
+
+template<SomeMultiArray Arr>
+inln fn cx_make(
+    isize      len    = 0,
+    Allocator  a      = default_allocator(),
+    AllocFlag  flags  = AllocFlag_Default
+) noexce -> Res<Arr, ErrorCode> {
+    return cx_make<Arr>(len, len, a, flags);
 }
 
 /**
@@ -102,7 +146,7 @@ inln fn make_multi_array(
     - `arr`: the multi-array to grow.
     - `new_cap`: the requested capacity per row.
     @req
-    - `new_cap` is nonnegative.
+    - `new_cap` is nonnegative and the combined layout is representable by `isize`.
     @ret
     - `none` if the capacity is available.
     - The allocator error if growth fails.
@@ -116,10 +160,15 @@ fn reserve(MultiArray<Ts...>& arr, isize new_cap) noexce -> ErrorCode
     if (new_cap <= arr.cap) {
         return none;
     }
-    auto [ptr, err] = multi_mem_resize<Ts...>(arr.alc, get<0>(arr.ptrs), arr.cap, new_cap, arr.len)
+    new_cap = _array_grown_capacity(arr.cap, new_cap,
+                                    _multi_growth_limit<Ts...>, _multi_row_stride<Ts...>);
+    Allocator a = arr.alc.call != null ? arr.alc : default_allocator();
+    auto [ptr, err] = multi_mem_resize<Ts...>(a, get<0>(arr.ptrs), arr.cap, new_cap, arr.len)
         or_return err;
+    multi_init_uninit<Ts...>(ptr, new_cap, 0, new_cap);
     arr.ptrs = multi_bind<Ts...>(ptr, new_cap);
     arr.cap = new_cap;
+    arr.alc = a;
     cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
 }
@@ -181,7 +230,7 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
         return none;
     }
     if (arr.len == 0) {
-        auto [_, err] = mem_free(arr.alc, get<0>(arr.ptrs))
+        auto [_, err] = mem_free_size(arr.alc, get<0>(arr.ptrs), multi_size_of<Ts...>(arr.cap))
             or_return err;
         arr.ptrs = {};
         arr.cap = 0;
@@ -189,10 +238,18 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
     }
     auto [ptr, err] = multi_mem_resize<Ts...>(arr.alc, get<0>(arr.ptrs), arr.cap, arr.len, arr.len)
         or_return err;
+    multi_init_uninit<Ts...>(ptr, arr.len, 0, arr.len);
     arr.ptrs = multi_bind<Ts...>(ptr, arr.len);
     arr.cap = arr.len;
     cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
+}
+
+/** Releases the shared allocation without modifying the descriptor or destroying elements. **/
+template<PlainPassiveType... Ts>
+inln fn cx_delete(MultiArray<Ts...> arr) noexce -> ErrorCode
+{
+    return mem_free_size(arr.alc, get<0>(arr.ptrs), multi_size_of<Ts...>(arr.cap)).e1;
 }
 
 /**
@@ -208,10 +265,8 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
 template<PlainPassiveType... Ts>
 fn free(MultiArray<Ts...>& arr) noexce -> ErrorCode
 {
-    if (get<0>(arr.ptrs) != null) {
-        auto [_, err] = mem_free(arr.alc, get<0>(arr.ptrs))
-            or_return err;
-    }
+    auto err = cx_delete(arr)
+        or_return err;
     arr.ptrs = {};
     arr.len = 0;
     arr.cap = 0;
@@ -289,7 +344,7 @@ inln fn get_elm(Arr const& arr, isize col) noexce -> auto const&
 }
 
 template<typename Ptr, typename Ptrs, isize... I>
-inln priv fn _get_multi_elm(Ptrs const& ptrs, isize row, isize col, IndexSeq<I...>) noexce -> Ptr
+inln fn _get_multi_elm(Ptrs const& ptrs, isize row, isize col, IndexSeq<I...>) noexce -> Ptr
 {
     Ptr ptr = null;
     cx_unused(((row == I ? (ptr = get<I>(ptrs) + col, true) : false) || ...));
@@ -334,17 +389,18 @@ inln fn get_elm(Arr const& arr, isize row, isize col) noexce -> readptr
     return _get_multi_elm<readptr>(arr.ptrs, row, col, index_seq<Arr::rows>{});
 }
 
-template<SomeMultiArray Arr, isize... I, typename... Ts>
-inln priv fn _append_multi_rows(Arr& arr, IndexSeq<I...>, Ts&&... values) noexce -> void
-{
-    ((get<I>(arr.ptrs)[arr.len] = forward<Ts>(values)), ...);
+template<PlainPassiveType... Ts, isize... I>
+inln fn _append_multi_rows(
+    MultiArray<Ts...>& arr, IndexSeq<I...>, Tuple<Ts...> const& values
+) noexce -> void {
+    (mem_copy(get<I>(arr.ptrs) + arr.len, &get<I>(values), 1), ...);
 }
 
 /**
     Appends one value to every row and grows shared storage when needed.
     @par
-    - `Arr`: the multi-array type.
-    - `Ts`: the value types, one for each row.
+    - `Ts`: the row types.
+    - `Us`: the value types, one for each row.
     @arg
     - `arr`: the multi-array to modify.
     - `values`: the values to append in row order.
@@ -352,17 +408,21 @@ inln priv fn _append_multi_rows(Arr& arr, IndexSeq<I...>, Ts&&... values) noexce
     - `none` if all values are appended.
     - The allocator error if required growth fails.
 **/
-template<SomeMultiArray Arr, typename... Ts>
-fn append(Arr& arr, Ts&&... values) noexce -> ErrorCode with (sizeof...(Ts) == Arr::rows)
+template<PlainPassiveType... Ts, typename... Us>
+fn append(MultiArray<Ts...>& arr, Us&&... values) noexce -> ErrorCode
+    with (sizeof...(Ts) == sizeof...(Us))
 {
+    Tuple<Ts...> elems{Ts(forward<Us>(values))...};
     if (arr.len == arr.cap) {
-        cx_assert(arr.cap <= ISIZE_MAX / 2);
-        auto err = reserve(arr, arr.cap > 0 ? arr.cap * 2 : 1)
+        if (arr.len >= _multi_growth_limit<Ts...>) {
+            return AllocErr_Exhausted;
+        }
+        auto err = reserve(arr, arr.len + 1)
             or_return err;
     }
-    _append_multi_rows(arr, index_seq<Arr::rows>{}, forward<Ts>(values)...);
+    _append_multi_rows(arr, index_seq<sizeof...(Ts)>{}, elems);
     arr.len++;
-    cx_assert(_rep_ok(arr, index_seq<Arr::rows>{}));
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return none;
 }
 

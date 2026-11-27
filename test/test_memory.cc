@@ -1,4 +1,5 @@
 #include "runner.hh"
+#include "libcx/mem/arena.hh"
 #include "libcx/mem/multi.hh"
 #include "libcx/uti/defer.hh"
 
@@ -80,9 +81,10 @@ intern fn arena_boundaries(TestState& test) noexce -> void
     Arena arena{};
     auto alc = arena_allocator(arena);
     auto [uninitialized, init_err] = mem_alloc(alc, 1);
-    CX_CHECK(test, uninitialized == null && init_err == Err_InvalidArg);
-    CX_REQUIRE(test, !arena_init(arena, 4096));
-    defer(CX_CHECK(test, !arena_deinit(arena)));
+    CX_CHECK(test, uninitialized == null && init_err == AllocErr_Exhausted);
+    align_as(DEF_ALIGN) u8 backing[4096];
+    arena_init(arena, slice(backing));
+    defer(arena_deinit(arena));
     auto [ptr, err] = mem_alloc(alc, 1);
     CX_REQUIRE(test, !err && ptr != null);
     cast(byteptr, ptr)[0] = 7;

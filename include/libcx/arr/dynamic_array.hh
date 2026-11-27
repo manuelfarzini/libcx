@@ -13,12 +13,13 @@
 #include "libcx/uti/tuple.hh"
 #include "libcx/mem/common.hh"
 #include "libcx/mem/allocator.hh"
+#include "libcx/arr/growth.hh"
 #include "libcx/arr/slice.hh"
 
 namespace cx {
 inline namespace arr {
 
-onedef cons isize DYNAMIC_ARRAY_MIN_CAP = 16;
+odef cons isize DYNAMIC_ARRAY_MIN_CAP = 16;
 
 /**
     A dynamically allocated array of passive values.
@@ -33,7 +34,7 @@ onedef cons isize DYNAMIC_ARRAY_MIN_CAP = 16;
     @inv
     - `0 <= len <= cap`.
     - Null storage has zero length and capacity.
-    - Non-null storage has at least `DYNAMIC_ARRAY_MIN_CAP` elements.
+    - Non-null storage has positive capacity.
     - Non-null storage is aligned for `E`.
     @inf
     - Storage is released only by calling `free`.
@@ -127,9 +128,9 @@ cons fn operator<=>(SomeDynamicArray auto const& a, SomeDynamicArray auto const&
 }
 
 // TODO:(manu) To be implemented.
-// inln priv cons fn _to_string(SomeDynamicArray auto const& arr) noexce -> String;
+// inln cons fn _to_string(SomeDynamicArray auto const& arr) noexce -> String;
 
-inln priv cons fn _rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
+inln cons fn _rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
 {
     using Elem = ElemIn<declt(arr)>;
 
@@ -139,13 +140,23 @@ inln priv cons fn _rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
     if (arr.buf == null) {
         return arr.len == 0 && arr.cap == 0;
     }
-    if (arr.alc.call == null || arr.cap < DYNAMIC_ARRAY_MIN_CAP) {
+    if (arr.alc.call == null || arr.cap <= 0) {
         return false;
     }
     if (uptr(arr.buf) % uptr(align_of(Elem)) != 0) {
         return false;
     }
     return true;
+}
+
+template<SomeDynamicArray Arr>
+inln cons fn _array_can_add(Arr const& arr, isize num) noexce -> b32
+{
+    isize len = isize(arr.len);
+    if (num > ISIZE_MAX / size_of(ElemIn<Arr>) - len) {
+        return false;
+    }
+    return isize(SizeIn<Arr>(len + num)) == len + num;
 }
 
 /**
@@ -170,7 +181,7 @@ inln priv cons fn _rep_ok(SomeDynamicArray auto const& arr) noexce -> b32
 template<PassiveType E, typename S = isize>
 cons fn make(
     isize      cap,
-    Allocator  alc    = heap_allocator(),
+    Allocator  alc    = default_allocator(),
     AllocFlag  flags  = AllocFlag_Zero
 ) noexce -> Res<DynamicArray<E, S>, ErrorCode> {
     if (cap < 0) {
@@ -179,15 +190,49 @@ cons fn make(
     if (cap < DYNAMIC_ARRAY_MIN_CAP) {
         cap = DYNAMIC_ARRAY_MIN_CAP;
     }
-    cx_assert(cap <= ISIZE_MAX / size_of(E));
-    cx_assert(isize(S(cap)) == cap);
+    if (cap > ISIZE_MAX / size_of(E) || isize(S(cap)) != cap) {
+        return {DynamicArray<E, S>{null, 0, 0, alc}, Err_InvalidArg};
+    }
 
     auto [buf, err] = mem_alloc(alc, cap * size_of(E), align_of(E), flags)
         or_return {DynamicArray<E, S>{null, 0, 0, alc}, err};
 
+    init_uninit<E>(buf, cap);
     auto arr = DynamicArray<E, S>{cast(E*, buf), S(0), S(cap), alc};
     cx_assert(_rep_ok(arr));
     return {arr, none};
+}
+
+/** Allocates an array with an explicit length and capacity without running C++ initializers. **/
+template<SomeDynamicArray Arr>
+fn cx_make(
+    isize      len,
+    isize      cap,
+    Allocator  a      = default_allocator(),
+    AllocFlag  flags  = AllocFlag_Default
+) noexce -> Res<Arr, ErrorCode> {
+    using E = ElemIn<Arr>;
+    using S = SizeIn<Arr>;
+    Arr empty{null, 0, 0, a};
+    if (len < 0 || cap < len || cap > ISIZE_MAX / size_of(E) || isize(S(cap)) != cap) {
+        return {empty, Err_InvalidArg};
+    }
+    if (cap == 0) {
+        return {empty, none};
+    }
+    auto [buf, err] = mem_alloc(a, cap * size_of(E), align_of(E), flags)
+        or_return {empty, err};
+    init_uninit<E>(buf, cap);
+    return {{cast(E*, buf), S(len), S(cap), a}, none};
+}
+
+template<SomeDynamicArray Arr>
+inln fn cx_make(
+    isize      len    = 0,
+    Allocator  a      = default_allocator(),
+    AllocFlag  flags  = AllocFlag_Default
+) noexce -> Res<Arr, ErrorCode> {
+    return cx_make<Arr>(len, len, a, flags);
 }
 
 /**
@@ -230,7 +275,7 @@ inln cons fn dynamic_array(E&& e, Es&&... es) noexce -> Res<DynamicArray<PlainT<
           PassiveType<PlainT<E>, PlainT<Es>...> &&
           (same_as<PlainT<E>, PlainT<Es>> && ...))
 {
-    return dynamic_array<S>(heap_allocator(), forward<E>(e), forward<Es>(es)...);
+    return dynamic_array<S>(default_allocator(), forward<E>(e), forward<Es>(es)...);
 }
 
 /**
@@ -263,22 +308,25 @@ cons fn reserve(Arr& arr, SizeIn<Arr> new_cap) noexce -> ErrorCode
     if (requested < DYNAMIC_ARRAY_MIN_CAP) {
         requested = DYNAMIC_ARRAY_MIN_CAP;
     }
-    isize max_cap = ISIZE_MAX / size_of(Elem);
-    isize grown = arr.cap > 0 && isize(arr.cap) <= max_cap / 2
-        ? isize(arr.cap) * 2
-        : requested;
-    if (requested < grown) {
+    isize grown = _array_grown_capacity(isize(arr.cap), requested,
+                                       ISIZE_MAX / size_of(Elem), size_of(Elem));
+    if (isize(Size(grown)) == grown) {
         requested = grown;
     }
-    cx_assert(isize(Size(requested)) == requested);
+    if (isize(Size(requested)) != requested) {
+        return Err_InvalidArg;
+    }
     new_cap = Size(requested);
 
-    auto [buf, err] = mem_resize(arr.alc, arr.buf, arr.cap * size_of(Elem), new_cap * size_of(Elem),
-                                 align_of(Elem), AllocFlag_None)
+    Allocator a = arr.alc.call != null ? arr.alc : default_allocator();
+    auto [buf, err] = mem_resize(a, arr.buf, isize(arr.cap) * size_of(Elem), requested * size_of(Elem),
+                                align_of(Elem), AllocFlag_None)
         or_return err;
 
+    init_uninit<Elem>(buf, requested);
     arr.buf = cast(Elem*, buf);
     arr.cap = new_cap;
+    arr.alc = a;
     cx_assert(_rep_ok(arr));
     return none;
 }
@@ -359,6 +407,13 @@ cons fn shrink(Arr& arr) noexce -> ErrorCode
     return none;
 }
 
+/** Releases an owned array without modifying its descriptor or destroying elements. **/
+template<SomeDynamicArray Arr>
+inln fn cx_delete(Arr arr) noexce -> ErrorCode
+{
+    return mem_free_size(arr.alc, arr.buf, isize(arr.cap) * size_of(ElemIn<Arr>)).e1;
+}
+
 /**
     Releases the array storage through its allocator and resets the array metadata.
     @arg
@@ -370,18 +425,9 @@ cons fn shrink(Arr& arr) noexce -> ErrorCode
     - If release fails, the array retains its storage and metadata.
 **/
 template<SomeDynamicArray Arr>
-cons fn free(Arr& arr) noexce -> ErrorCode
+fn free(Arr& arr) noexce -> ErrorCode
 {
-    if (arr.buf == null) {
-        arr.len = 0;
-        arr.cap = 0;
-        return none;
-    }
-
-    // NOTE:(manu)
-    // Allocators without individual frees report an error here; keep the
-    // storage owned by `arr` in that case.
-    auto [_, err] = mem_free(arr.alc, arr.buf)
+    auto err = cx_delete(arr)
         or_return err;
 
     arr.buf = null;
@@ -399,16 +445,18 @@ cons fn free(Arr& arr) noexce -> ErrorCode
     - `elm`: the value to append.
     @ret
     - `none` if the value is appended.
+    - `AllocErr_Exhausted` if adding the element would exceed the representable capacity.
     - The allocator error if the required growth fails.
 **/
 cons fn push_tail(SomeDynamicArray auto& arr, auto&& elm) noexce -> ErrorCode
     with same_or_cvref<elem_in(arr), declt(elm)>
 {
     using Elem = elem_in(arr);
-    cx_assert(uptr(arr.len) < uptr(ISIZE_MAX / size_of(Elem)));
-    cx_assert(size_in(arr)(arr.len + 1) > arr.len);
     Elem value = forward<declt(elm)>(elm);
     if (arr.len == arr.cap) unlike {
+        if (!_array_can_add(arr, 1)) {
+            return AllocErr_Exhausted;
+        }
         auto err = reserve(arr, arr.len + 1)
             or_return err;
     }
@@ -671,11 +719,12 @@ template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 cons fn insert(Arr& arr, Key const& key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) > 16)
 {
-    cx_assert(uptr(arr.len) < uptr(ISIZE_MAX / size_of(ElemIn<Arr>)));
-    cx_assert(SizeIn<Arr>(arr.len + 1) > arr.len);
     ElemIn<Arr> value = key;
     isize i = -find_last(arr, key, cmp) - 1;
     if (arr.len >= arr.cap) {
+        if (!_array_can_add(arr, 1)) {
+            return -1;
+        }
         auto err = reserve(arr, arr.len + 1)
             or_return -1;
     }
@@ -707,9 +756,10 @@ template<SomeDynamicArray Arr, typename Key, OrderType Cmp = Lne>
 cons fn insert(Arr& arr, Key key, Cmp cmp = lne) noexce -> isize
     with (is_total_ordered_w<ElemIn<Arr>, PlainT<Key>> && size_of(Key) <= 16)
 {
-    cx_assert(uptr(arr.len) < uptr(ISIZE_MAX / size_of(ElemIn<Arr>)));
-    cx_assert(SizeIn<Arr>(arr.len + 1) > arr.len);
     if (arr.len >= arr.cap) {
+        if (!_array_can_add(arr, 1)) {
+            return -1;
+        }
         auto err = reserve(arr, arr.len + 1)
             or_return -1;
     }
@@ -779,6 +829,7 @@ inln fn copy(Arr& arr, Slice<E> src) noexce -> isize with same_as<ElemIn<Arr> co
     - `none` if insertion succeeds.
     - `Err_NullPtr` if `src` is null and `count` is positive.
     - `Err_InvalidArg` if an internal source range is invalid.
+    - `AllocErr_Exhausted` if the resulting length would exceed the representable capacity.
     - The allocator error if growing the array fails.
     @inf
     - `src` may refer to a live range within `arr`.
@@ -798,9 +849,10 @@ fn insert_at(Arr& arr, isize index, ElemIn<Arr> const* src, isize count) noexce 
     if (src == null) {
         return Err_NullPtr;
     }
-    cx_assert(count <= ISIZE_MAX / size_of(Elem) - isize(arr.len));
+    if (!_array_can_add(arr, count)) {
+        return AllocErr_Exhausted;
+    }
     isize new_len = isize(arr.len) + count;
-    cx_assert(isize(Size(new_len)) == new_len);
     isize source_offset = -1;
     if (arr.buf != null && uptr(src) >= uptr(arr.buf) &&
         uptr(src) - uptr(arr.buf) < uptr(arr.cap) * size_of(Elem))
@@ -879,7 +931,7 @@ fn unordered_remove(Arr& arr, isize index) noexce -> ErrorCode
 }
 
 template<SomeDynamicArray Arr>
-fn clone(Arr const& arr, Allocator alc = heap_allocator()) noexce -> Res<Arr, ErrorCode>
+fn clone(Arr const& arr, Allocator alc = default_allocator()) noexce -> Res<Arr, ErrorCode>
 {
     auto [out, err] = make<ElemIn<Arr>, SizeIn<Arr>>(arr.len, alc, AllocFlag_None)
         or_return {Arr{null, 0, 0, alc}, err};

@@ -18,7 +18,7 @@ using initls = std::initializer_list<T>;
 
 struct EmptyType
 {};
-onedef cons EmptyType Empty;
+odef cons EmptyType Empty;
 
 struct ZeroType
 {
@@ -35,8 +35,8 @@ struct ZeroType
         return nullptr;
     }
 };
-onedef cons ZeroType null;
-onedef cons ZeroType none;
+odef cons ZeroType null;
+odef cons ZeroType none;
 
 }       // namespace cx
 #endif  // CX_CONF_TYPE_HH

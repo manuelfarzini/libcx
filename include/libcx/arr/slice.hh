@@ -9,13 +9,14 @@
 #include "libcx/trait/logic.hh"
 #include "libcx/concept/lifetime.hh"
 #include "libcx/uti/iterator.hh"
+#include "libcx/mem/allocator.hh"
 #include "libcx/mem/common.hh"
 
 namespace cx {
 inline namespace arr {
 
 /**
-    A non-owning view of contiguous elements.
+    A passive descriptor of contiguous elements.
     @rep
     - `ptr`: the first viewed element.
     - `len`: the number of viewed elements.
@@ -28,7 +29,8 @@ inline namespace arr {
     @inf
     - `Slice<E const>` is read-only.
     - Copying a `Slice<E>` descriptor does not make its backing storage const.
-    - No operation allocates, frees, or resizes backing storage.
+    - Slicing borrows storage. Only an owning slice, such as the result of `cx_make`,
+      may release its backing storage.
     - Relocation, destruction, or shortening of backing storage can invalidate the view.
 **/
 template<typename E>
@@ -51,6 +53,35 @@ struct Slice
 
 template<typename E>
 Slice(E*, isize) -> Slice<E>;
+
+/** Allocates a slice of passive elements without running C++ initializers. **/
+template<typename S>
+fn cx_make(
+    isize      num,
+    Allocator  a      = default_allocator(),
+    AllocFlag  flags  = AllocFlag_Default
+) noexce -> Res<S, ErrorCode>
+    with (same_as<S, Slice<typename S::Elem>> && PassiveType<typename S::Elem>)
+{
+    using E = typename S::Elem;
+    if (num < 0 || num > ISIZE_MAX / size_of(E)) {
+        return {{}, Err_InvalidArg};
+    }
+    if (num == 0) {
+        return {{}, none};
+    }
+    isize size = num * size_of(E);
+    auto [ptr, err] = mem_alloc(a, size, align_of(E), flags)
+        or_return {S{}, err};
+    return {{cast(E*, ::memmove(ptr, ptr, usize(size))), num}, none};
+}
+
+/** Releases a slice that describes the entire allocation. Does not destroy its elements. **/
+template<typename E>
+inln fn cx_delete(Slice<E> s, Allocator a = default_allocator()) noexce -> ErrorCode
+{
+    return mem_free_size(a, mutaptr(s.ptr), s.len * size_of(E)).e1;
+}
 
 template<typename E, typename U>
 cons fn operator==(Slice<E> const& a, Slice<U> const& b) noexce -> b32
@@ -193,7 +224,7 @@ inln fn fill(Slice<E> dst, E value) noexce -> void with (same_as<E, rm_cv<E>>)
 // After shifting the tail, internal sources are split around the insertion point.
 // The inserted region cannot overwrite either surviving source segment.
 template<PassiveType E>
-priv fn _insert_elements(
+fn _insert_elements(
     E*        buf,
     isize     len,
     isize     index,

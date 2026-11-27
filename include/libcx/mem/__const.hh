@@ -5,7 +5,7 @@
 #include "libcx/arr/inline_array.hh"
 
 // template<isize S, auto tag, isize A = align_of(u8)>
-// align_as(A) priv u8 static_buff[S]{};
+// align_as(A) u8 static_buff[S]{};
 //
 // cons byteptr global_buff = static_buff<STATIC_ALLOCATOR_LIMIT, clos_tag>;
 // cons byteptr another_buff = static_buff<STATIC_ALLOCATOR_LIMIT, clos_tag>;
@@ -21,7 +21,7 @@ template<isize Cap>
 struct ConsAllocator
 {
     CX_DEFINE_MEMBER_TYPES(u8, isize);
-    onedef glob cons isize cap{Cap};
+    odef glob cons isize cap{Cap};
     InlineArray<byteptr, cap> buf{};
 };
 

@@ -40,7 +40,7 @@ template<typename T0>
 struct Tuple<T0>
 {
     CX_TUPLE_TYPE_MEMBERS(T0);
-    onedef glob cons isize size = 1;
+    odef glob cons isize size = 1;
     T0 e0{};
 };
 
@@ -48,7 +48,7 @@ template<typename T0, typename T1>
 struct Tuple<T0, T1>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1);
-    onedef glob cons isize size = 2;
+    odef glob cons isize size = 2;
     T0  e0{};
     T1  e1{};
 };
@@ -57,7 +57,7 @@ template<typename T0, typename T1, typename T2>
 struct Tuple<T0, T1, T2>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1, T2);
-    onedef glob cons isize size = 3;
+    odef glob cons isize size = 3;
     T0  e0{};
     T1  e1{};
     T2  e2{};
@@ -67,7 +67,7 @@ template<typename T0, typename T1, typename T2, typename T3>
 struct Tuple<T0, T1, T2, T3>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1, T2, T3);
-    onedef glob cons isize size = 4;
+    odef glob cons isize size = 4;
     T0  e0{};
     T1  e1{};
     T2  e2{};
@@ -78,7 +78,7 @@ template<typename T0, typename T1, typename T2, typename T3, typename T4>
 struct Tuple<T0, T1, T2, T3, T4>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1, T2, T3, T4);
-    onedef glob cons isize size = 5;
+    odef glob cons isize size = 5;
     T0  e0{};
     T1  e1{};
     T2  e2{};
@@ -90,7 +90,7 @@ template<typename T0, typename T1, typename T2, typename T3, typename T4, typena
 struct Tuple<T0, T1, T2, T3, T4, T5>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1, T2, T3, T4, T5);
-    onedef glob cons isize size = 6;
+    odef glob cons isize size = 6;
     T0  e0{};
     T1  e1{};
     T2  e2{};
@@ -103,7 +103,7 @@ template<typename T0, typename T1, typename T2, typename T3, typename T4, typena
 struct Tuple<T0, T1, T2, T3, T4, T5, T6>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1, T2, T3, T4, T5, T6);
-    onedef glob cons isize size = 7;
+    odef glob cons isize size = 7;
     T0  e0{};
     T1  e1{};
     T2  e2{};
@@ -118,7 +118,7 @@ template<typename T0, typename T1, typename T2, typename T3, typename T4, typena
 struct Tuple<T0, T1, T2, T3, T4, T5, T6, T7>
 {
     CX_TUPLE_TYPE_MEMBERS(T0, T1, T2, T3, T4, T5, T6, T7);
-    onedef glob cons isize size = 8;
+    odef glob cons isize size = 8;
     T0  e0{};
     T1  e1{};
     T2  e2{};
@@ -226,7 +226,7 @@ CX_TEST_DEFINE(tuple_basic)
 //     using Self = Tuple<U, Us...>;
 //     using Rest = Tuple<Us...>;
 //
-//     onedef glob cons isize size = 1 + sizeof...(Us);
+//     odef glob cons isize size = 1 + sizeof...(Us);
 //
 // //
 //     cons Tuple(auto&& e, auto&&... es)
@@ -244,7 +244,7 @@ CX_TEST_DEFINE(tuple_basic)
 //     using Self = Tuple<U>;
 //     using Rest = void;
 //
-//     onedef glob cons isize size = 1;
+//     odef glob cons isize size = 1;
 //
 // //     cons Tuple(auto&& elm) : elem(forward<declt(elm)>(elm)) {}
 //

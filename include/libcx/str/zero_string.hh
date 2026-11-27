@@ -29,7 +29,7 @@ struct ZeroString
     using Self = ZeroString<N>;
 
     char buf[N] = {};
-    onedef glob cons usize len = N;
+    odef glob cons usize len = N;
 
     inln cons fn operator[](usize const idx) noexce -> char&
     {
@@ -80,7 +80,7 @@ ZeroString(char const (&)[N]) -> ZeroString<N>;
     - `i`: the destination index, advanced by the number of copied characters.
 **/
 template<usize N>
-inln comp fn priv__zs_copy_advance(
+inln comp fn _zs_copy_advance(
     CZeroString auto& dst,
     char const (&src)[N],
     usize& i
@@ -104,7 +104,7 @@ comp fn zs_create(char const (&... srcs)[Ns]) noexce -> CZeroString auto
 {
     ZeroString<(1 + ... + Ns) - sizeof...(Ns)> res{};
     usize i = 0;
-    ((priv__zs_copy_advance<Ns>(res, srcs, i)), ...);
+    ((_zs_copy_advance<Ns>(res, srcs, i)), ...);
     res[i] = '\0';
     return res;
 }
@@ -116,7 +116,7 @@ comp fn zs_create(char const (&... srcs)[Ns]) noexce -> CZeroString auto
     - `src`: the source zero string.
     - `i`: the destination index, advanced by the number of copied characters.
 **/
-inln comp fn priv__zs_copy_advance(
+inln comp fn _zs_copy_advance(
     CZeroString auto&        dst,
     CZeroString auto const&  src,
     usize&                   i
@@ -138,7 +138,7 @@ comp fn zs_create() noexce -> Zero_String
 {
     ZeroString<(1 + ... + Zs.len) - sizeof...(Zs)> res{};
     usize i = 0;
-    ((priv__zs_copy_advance(res, Zs, i)), ...);
+    ((_zs_copy_advance(res, Zs, i)), ...);
     res[i] = '\0';
     return res;
 }

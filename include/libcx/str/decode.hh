@@ -1,33 +1,16 @@
-#ifndef CX_IMPL_STR_STORAGE_HH
-#define CX_IMPL_STR_STORAGE_HH
+/** @file libcx/str/decode.hh **/
 
-#include "libcx/str/string.hh"
+#ifndef CX_STR_DECODE_HH
+#define CX_STR_DECODE_HH
+
+#include "libcx/conf/macro.hh"
+#include "libcx/uti/tuple.hh"
 
 namespace cx {
 inline namespace str {
 
-inln priv fn _str_storage(str8 const& s) noexce -> u8 const*
-{
-    if (s.rep[15] < 0x80) {
-        return s.rep;
-    }
-    mutaptr ptr;
-    ::memcpy(&ptr, s.rep, sizeof(ptr));
-    return byteptr(ptr);
-}
-
-inln priv fn _str_storage(str16 const& s) noexce -> u8 const*
-{
-    if (s.rep[7] < 0x8000) {
-        return cast(u8 const*, s.rep);
-    }
-    mutaptr ptr;
-    ::memcpy(&ptr, s.rep, sizeof(ptr));
-    return byteptr(ptr);
-}
-
 // Decode one nonempty sequence. Invalid input consumes its first unit only.
-inln priv fn _decode_utf8(u8 const* p, isize n) noexce -> Res<Rune, u8>
+inln fn _decode_utf8(u8 const* p, isize n) noexce -> Res<Rune, u8>
 {
     u32 a = p[0];
     if (a < 0x80) {
@@ -63,7 +46,7 @@ inln priv fn _decode_utf8(u8 const* p, isize n) noexce -> Res<Rune, u8>
     return {Rune(((a & 7) << 18) | ((b & 0x3f) << 12) | ((c & 0x3f) << 6) | (d & 0x3f)), 4};
 }
 
-inln priv fn _decode_utf16(u8 const* p, isize n) noexce -> Res<Rune, u8>
+inln fn _decode_utf16(u8 const* p, isize n) noexce -> Res<Rune, u8>
 {
     u16 a;
     ::memcpy(&a, p, sizeof(a));
@@ -82,4 +65,4 @@ inln priv fn _decode_utf16(u8 const* p, isize n) noexce -> Res<Rune, u8>
 
 }       // namespace str
 }       // namespace cx
-#endif  // CX_IMPL_STR_STORAGE_HH
+#endif  // CX_STR_DECODE_HH

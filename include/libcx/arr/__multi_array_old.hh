@@ -39,9 +39,9 @@ struct MultiArray {
     using Types = TypeSeq<Ts...>;
     using Self = MultiArray<A, Ts...>;
     using Alc = A;
-    onedef glob cons isize rows = sizeof...(Ts);
-    onedef glob cons StaticArray<isize, rows> sizes{size_of(Ts)...};
-    onedef glob cons StaticArray<isize, rows> aligns{align_of(Ts)...};
+    odef glob cons isize rows = sizeof...(Ts);
+    odef glob cons StaticArray<isize, rows> sizes{size_of(Ts)...};
+    odef glob cons StaticArray<isize, rows> aligns{align_of(Ts)...};
 
     Tuple<Ts*...> ptrs;
     isize         len{};

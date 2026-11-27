@@ -1,10 +1,12 @@
-/** @file lib/io/native.cc **/
+/** @file libcx/io/native.hh **/
+
+#ifndef CX_IO_NATIVE_HH
+#define CX_IO_NATIVE_HH
 
 #include "libcx/conf/hal.hh"
 #include "libcx/conf/macro.hh"
 #include "libcx/conf/type.hh"
 #include "libcx/io/error.hh"
-#include "libcx/io/file.hh"
 #include "libcx/io/io.hh"
 
 namespace cx {
@@ -12,7 +14,7 @@ inline namespace io {
 
 #if CX_SYSTEM_WIN
 
-priv fn _win_error(DWORD code) noexce -> ErrorCode
+fn _win_error(DWORD code) noexce -> ErrorCode
 {
     switch (code) {
         case ERROR_FILE_NOT_FOUND:
@@ -41,7 +43,7 @@ priv fn _win_error(DWORD code) noexce -> ErrorCode
     }
 }
 
-priv fn _win_open_wide(
+fn _win_open_wide(
     wchar_t const* path, DWORD access, DWORD disposition, File& file
 ) noexce -> ErrorCode {
     DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -53,7 +55,7 @@ priv fn _win_open_wide(
     return none;
 }
 
-noinln priv fn _win_open_long(
+noinln fn _win_open_long(
     cstring path, DWORD access, DWORD disposition, File& file
 ) noexce -> ErrorCode {
     wchar_t wide[32768];
@@ -63,7 +65,7 @@ noinln priv fn _win_open_long(
     return _win_open_wide(wide, access, disposition, file);
 }
 
-noinln priv fn _win_open(
+noinln fn _win_open(
     cstring path, DWORD access, DWORD disposition, File& file
 ) noexce -> ErrorCode {
     wchar_t wide[MAX_PATH];
@@ -77,7 +79,7 @@ noinln priv fn _win_open(
     return _win_error(code);
 }
 
-priv fn _win_disk(HANDLE handle) noexce -> ErrorCode
+fn _win_disk(HANDLE handle) noexce -> ErrorCode
 {
     SetLastError(ERROR_SUCCESS);
     DWORD type = GetFileType(handle);
@@ -91,7 +93,7 @@ priv fn _win_disk(HANDLE handle) noexce -> ErrorCode
     return IoErr_Unsupported;
 }
 
-priv fn _win_seek(HANDLE handle, i64 offset, DWORD whence) noexce -> Res<i64, ErrorCode>
+fn _win_seek(HANDLE handle, i64 offset, DWORD whence) noexce -> Res<i64, ErrorCode>
 {
     LARGE_INTEGER distance;
     distance.QuadPart = offset;
@@ -103,7 +105,7 @@ priv fn _win_seek(HANDLE handle, i64 offset, DWORD whence) noexce -> Res<i64, Er
 }
 
 template<b32 reading>
-priv fn _win_transfer(
+fn _win_transfer(
     HANDLE handle, IoBuffer buf, isize size, OVERLAPPED* position
 ) noexce -> Res<i64, ErrorCode> {
     DWORD count = 0;
@@ -135,7 +137,7 @@ priv fn _win_transfer(
 }
 
 template<b32 reading>
-priv fn _win_transfer_at(
+fn _win_transfer_at(
     HANDLE handle, IoBuffer buf, isize size, i64 offset
 ) noexce -> Res<i64, ErrorCode> {
     ErrorCode err = _win_disk(handle)
@@ -153,7 +155,7 @@ priv fn _win_transfer_at(
     return {count, transfer_err ? transfer_err : err};
 }
 
-priv fn _native_io_proc(
+fn _native_io_proc(
     mutaptr data, IoMode mode, IoHandle handle, IoBuffer buf, isize size, mutaptr extra
 ) noexce -> Res<i64, ErrorCode> {
     cx_unused(data);
@@ -230,7 +232,7 @@ priv fn _native_io_proc(
 
 static_assert(sizeof(off_t) == sizeof(i64));
 
-priv fn _posix_error(int code) noexce -> ErrorCode
+fn _posix_error(int code) noexce -> ErrorCode
 {
     switch (code) {
         case ENOENT:
@@ -259,7 +261,7 @@ priv fn _posix_error(int code) noexce -> ErrorCode
 }
 
 template<auto call, typename... Args>
-priv fn _posix_retry(Args... args) noexce -> Res<i64, ErrorCode>
+fn _posix_retry(Args... args) noexce -> Res<i64, ErrorCode>
 {
     for (;;) {
         i64 result = call(args...);
@@ -273,7 +275,7 @@ priv fn _posix_retry(Args... args) noexce -> Res<i64, ErrorCode>
     }
 }
 
-priv fn _posix_open(cstring path, int flags, File& file) noexce -> ErrorCode
+fn _posix_open(cstring path, int flags, File& file) noexce -> ErrorCode
 {
     auto [fd, err] = _posix_retry<::open>(path, flags | O_CLOEXEC, 0666)
         or_return err;
@@ -281,7 +283,7 @@ priv fn _posix_open(cstring path, int flags, File& file) noexce -> ErrorCode
     return none;
 }
 
-noinln priv fn _posix_size(int fd) noexce -> Res<i64, ErrorCode>
+noinln fn _posix_size(int fd) noexce -> Res<i64, ErrorCode>
 {
     struct stat info;
     ErrorCode err = _posix_retry<::fstat>(fd, &info).e1
@@ -292,7 +294,7 @@ noinln priv fn _posix_size(int fd) noexce -> Res<i64, ErrorCode>
     return {info.st_size, none};
 }
 
-priv fn _native_io_proc(
+fn _native_io_proc(
     mutaptr data, IoMode mode, IoHandle handle, IoBuffer buf, isize size, mutaptr extra
 ) noexce -> Res<i64, ErrorCode> {
     cx_unused(data);
@@ -346,10 +348,12 @@ priv fn _native_io_proc(
 
 #endif
 
-proc native_io() noexce -> Io
+/** Returns the stateless synchronous native backend. **/
+fn native_io() noexce -> Io
 {
     return {_native_io_proc, null};
 }
 
-}  // namespace io
-}  // namespace cx
+}       // namespace io
+}       // namespace cx
+#endif  // CX_IO_NATIVE_HH

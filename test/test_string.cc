@@ -35,7 +35,7 @@ intern fn string_alloc_probe(
         p.size = size;
         p.align = align;
     } else if (mode == AllocMode_Free) {
-        p.matched_extent = p.size == old_size && p.align == align;
+        p.matched_extent = p.size == old_size && align == 0 && size == 0;
         if (!p.matched_extent) {
             return {null, AllocErr_InvalidMode};
         }
@@ -57,16 +57,16 @@ intern fn representation(TestState& state) noexce -> void
     CX_CHECK(state, len(str8_from(null, 0)) == 0 && len(str16_from(null, 0)) == 0);
     a = str8_from("abc\0efghijklmno");
     b = str16_from(u"ab\0défg");
-    CX_CHECK(state, len(a) == 15 && a[3] == 0 && a[14] == 'o' && a.rep[15] == 15);
-    CX_CHECK(state, len(b) == 7 && b[2] == 0 && b[4] == 0xe9 && b.rep[7] == 7);
+    CX_CHECK(state, len(a) == 15 && a[3] == 0 && a[14] == 'o');
+    CX_CHECK(state, len(b) == 7 && b[2] == 0 && b[4] == 0xe9);
     auto copy = b;
     auto it = begin(b);
-    CX_CHECK(state, it.next != begin(copy).next && *it == 'a');
+    CX_CHECK(state, it.next == begin(copy).next && *it == 'a');
     b = {};
     CX_CHECK(state, copy[6] == 'g');
     auto long8 = str8_from(u8"1234567890é😀!");
     auto long16 = str16_from(u"abcdef😀");
-    CX_CHECK(state, len(long8) == 17 && long8[10] == 0xc3 && long8.rep[15] == 0x80);
+    CX_CHECK(state, len(long8) == 17 && long8[10] == 0xc3);
     CX_CHECK(state, len(long16) == 8 && long16[6] == 0xd83d && long16[7] == 0xde00);
     auto alias = str16_from(long16);
     CX_CHECK(state, begin(long16).next == begin(alias).next);
@@ -100,6 +100,7 @@ intern fn ownership(TestState& state) noexce -> void
     auto short8 = str8_from(Slice<u8>{src, 15});
     auto short16 = str16_from(Slice<u16 const>{wide, 7});
     CX_CHECK(state, begin(b8).next == src && begin(b16).next == cast(u8 const*, wide));
+    CX_CHECK(state, short8.ptr == src && short16.ptr == b16.ptr);
     auto alias = b8;
     CX_CHECK(state, begin(alias).next == src);
 
@@ -124,8 +125,13 @@ intern fn ownership(TestState& state) noexce -> void
     auto [rejected, err] = str8_clone_from(c8, a);
     CX_CHECK(state, err == AllocErr_Exhausted && len(rejected) == 0);
     auto small = str16_clone_from(short16, a);
-    CX_CHECK(state, !small.e1 && len(small.e0) == 7 && p.allocations == 3);
-    CX_CHECK(state, !free(short8, a) && !free(short16, a) && p.frees == 2);
+    CX_CHECK(state, small.e1 == AllocErr_Exhausted && len(small.e0) == 0 && p.allocations == 4);
+    auto empty = str8_clone_from("", a);
+    CX_CHECK(state, !empty.e1 && !len(empty.e0) && p.allocations == 4);
+    p.fail = false;
+    small = str16_clone_from(short16, a);
+    CX_REQUIRE(state, !small.e1 && len(small.e0) == 7 && small.e0.ptr != short16.ptr);
+    CX_CHECK(state, !cx_delete(small.e0, a) && p.frees == 3 && p.matched_extent);
 }
 
 template<typename S, usize N>

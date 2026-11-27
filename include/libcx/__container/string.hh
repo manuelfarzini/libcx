@@ -76,7 +76,7 @@ cons fn make_string(
     @see
     -  `make_string(u8 const*, isize)`
 **/
-onedef cons fn make_string(
+cons fn make_string(
     char const*     txt,
     mem::Allocator  alctor  = mem::heap_allocator()
 ) noexce -> string {
@@ -85,7 +85,7 @@ onedef cons fn make_string(
 
 /** Creates a `vstring` from the given String `str`. **/
 template<>
-onedef cons fn slice(string const& str) noexce -> vstring
+cons fn slice(string const& str) noexce -> vstring
 {
     return {str.l.ptr, str.l.len};
 }

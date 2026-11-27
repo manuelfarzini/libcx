@@ -2,6 +2,7 @@
 
 #include "libcx/fmt/fmt.hh"
 #include "libcx/io/error.hh"
+#include "libcx/mem/arena.hh"
 #include "libcx/uti/defer.hh"
 
 namespace cx {
@@ -163,9 +164,7 @@ intern fn buffer_output(TestState& state) noexce -> void
 {
     u8 small[4];
     auto short_output = bprintfn(slice(small), "[%s]", "abcdef");
-    CX_CHECK(state, equal_text(short_output, "[abc"));
-    small[0] = '!';
-    CX_CHECK(state, equal_text(short_output, "[abc"));
+    CX_CHECK(state, equal_text(short_output, "[abc") && short_output.ptr == small);
 
     u8 large[17];
     auto long_output = bprint(slice(large), "abcdefghijklmnoqrstuv");
@@ -264,7 +263,7 @@ intern fn tracking_allocator(
         }
         ++a.frees;
         a.matched &= ptr == a.ptr &&
-                     (a.sized_free_only ? old_size == a.extent && align == 1 :
+                     (a.sized_free_only ? old_size == a.extent && align == 0 :
                                           old_size == 0 && align == 0);
         if (!a.matched) {
             return {null, Err_InvalidArg};
@@ -285,14 +284,12 @@ intern fn allocated_output(TestState& state) noexce -> void
     probe.matched = true;
     Allocator a{tracking_allocator, &probe};
     probe.fail_alloc = true;
-    auto small = aprint(a, "123456789012345");
-    CX_CHECK(state, equal_text(small, "123456789012345") && probe.allocations == 0);
     CX_CHECK(state, equal_text(aprint(a), "") && probe.allocations == 0);
-    CX_CHECK(state, equal_text(aprintn(a, "x"), "x\n") && probe.allocations == 0);
-    CX_CHECK(state, equal_text(aprintn(a, "123456789012345"), "123456789012345"));
+    auto small = aprint(a, "123456789012345");
+    CX_CHECK(state, small.ptr == null && len(small) == 0);
     CX_CHECK(state, probe.allocations == 1 && probe.resizes == 0 && probe.frees == 0);
     auto failure = aprintfn(a, "123%s!", "4567890123456789");
-    CX_CHECK(state, equal_text(failure, "123456789012345"));
+    CX_CHECK(state, failure.ptr == null && len(failure) == 0);
     CX_CHECK(state, probe.allocations == 2 && probe.resizes == 0 && probe.frees == 0);
 
     cons isize size = 4097;
@@ -301,7 +298,7 @@ intern fn allocated_output(TestState& state) noexce -> void
     text[size] = 0;
     isize calls = 0;
     failure = aprintfn(a, "%s%v", cstring(text), Position{1, 2, &calls});
-    CX_CHECK(state, equal_text(failure, "aaaaaaaaaaaaaaa") &&
+    CX_CHECK(state, failure.ptr == null && len(failure) == 0 &&
                     probe.allocations == 3 && calls == 0);
     probe.fail_alloc = false;
     auto long_s = aprintfn(a, "1234567890123456 %v", Position{3, 4, &calls});
@@ -342,10 +339,16 @@ intern fn allocated_output(TestState& state) noexce -> void
     CX_CHECK(state, free(sized, a) == AllocErr_InvalidMode && equal_text(sized, expected));
     CX_CHECK(state, !free(sized, a, probe.extent) && probe.frees == 6 && probe.matched);
     auto plain = aprint("x", 1);
-    CX_CHECK(state, equal_text(plain, "x 1"));
-    CX_CHECK(state, equal_text(aprintn(2), "2\n"));
-    CX_CHECK(state, equal_text(aprintf("%s", "ok"), "ok"));
-    CX_CHECK(state, equal_text(aprintfn("%d", 7), "7\n"));
+    auto plain_n = aprintn(2);
+    auto plain_f = aprintf("%s", "ok");
+    auto plain_fn = aprintfn("%d", 7);
+    CX_CHECK(state, equal_text(plain, "x 1") && equal_text(plain_n, "2\n"));
+    CX_CHECK(state, equal_text(plain_f, "ok") && equal_text(plain_fn, "7\n"));
+    auto def = default_allocator();
+    CX_CHECK(state, !free(plain, def));
+    CX_CHECK(state, !free(plain_n, def));
+    CX_CHECK(state, !free(plain_f, def));
+    CX_CHECK(state, !free(plain_fn, def));
     auto heap = aprintfn("123456789012345%d", 6);
     CX_CHECK(state, equal_text(heap, "1234567890123456\n"));
     CX_CHECK(state, !free(heap, heap_allocator()));
@@ -390,19 +393,20 @@ intern fn geometric_growth(TestState& state) noexce -> void
 intern fn arena_output(TestState& state) noexce -> void
 {
     cons isize size = 4097;
+    u8 backing[2 * size + 32];
     Arena arena{};
-    CX_REQUIRE(state, !arena_init(arena, 2 * size + 32));
+    arena_init(arena, slice(backing));
     defer(arena_deinit(arena));
     auto a = arena_allocator(arena);
-    auto small = aprint(a, "inline");
-    CX_CHECK(state, equal_text(small, "inline") && arena.pos == 0);
+    auto small = aprint(a, "small");
+    CX_CHECK(state, equal_text(small, "small") && arena.pos == len(small));
+    CX_REQUIRE(state, !mem_free_all(a).e1 && arena.pos == 0);
     auto result = aprintfn(a, "arena: %d %s", 42, "no individual free");
     CX_CHECK(state, equal_text(result, "arena: 42 no individual free\n"));
     CX_CHECK(state, arena.pos == len(result));
     CX_CHECK(state, free(result, a) == AllocErr_InvalidMode &&
                     equal_text(result, "arena: 42 no individual free\n"));
     CX_REQUIRE(state, !mem_free_all(a).e1 && arena.pos == 0);
-    CX_CHECK(state, equal_text(small, "inline"));
 
     char text[size + 1];
     ::memset(text, 'z', size);

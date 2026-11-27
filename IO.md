@@ -1,5 +1,9 @@
 # libcx — I/O Architecture Specification
 
+The implemented native backend is header-only. Include `libcx/io/io.hh` for
+`native_io()`, `libcx/io/file.hh` for file operations, and
+`libcx/io/file_stream.hh` for buffered file adapters.
+
 ## 1. Objective
 
 Design and progressively implement a unified I/O abstraction for libcx, primarily inspired by:
@@ -833,4 +837,3 @@ Remain in planning mode until implementation is authorized.
 The selected architectural baseline is:
 
 **A unified explicit Io backend, represented by two machine words, using a single flat dispatcher with semantically typed common arguments and optional operation-specific extra payloads.**
-

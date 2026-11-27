@@ -52,19 +52,22 @@ Existing low-level runtime and OS/ABI interfaces must be inspected in context.
 - Prefer full type names (`Allocator`); abbreviations are appropriate in related flag/mode
   families (`AllocFlag_*`, `AllocMode_*`). Use short parameter names where the type supplies
   context (`Allocator a`), descriptive names otherwise.
-- `priv` marks a private implementation procedure and requires a leading underscore
-  (`_helper`). Use `intern` for other procedures with internal linkage, such as test
-  cases, without adding an underscore. Public procedures use neither.
+- Name private implementation procedures with exactly one leading underscore (`_helper`).
+  Use `intern` only for intentional internal linkage, such as test case procedures, not
+  to mark implementation details in shared headers.
 - `cx` is the only non-inline namespace. Most modules use `inline namespace <module>`;
   foundational traits, concepts, and similar facilities may live directly in `cx`. Free
-  functions in `cx` do not carry a redundant `cx_` prefix.
+  functions in `cx` do not carry a redundant `cx_` prefix. The Odin-style procedures
+  `cx_new`, `cx_make`, `cx_free`, and `cx_delete` intentionally retain that prefix.
 - Public helper macros use `cx_snake_case`, code-generation macros `CX_UPPER_CASE`;
   implementation macros use `cx__snake_case` or `CX__UPPER_CASE`. Keyword aliases are
   exceptions. Do not expose internal macros as public APIs.
-- Preserve semantic aliases such as `fn`, `func`, `onedef`, `cons`, `inln`, `noexce`,
-  `priv`, `intern`, and `with`. Prefer `fn` for functions, `func` for function types where
-  applicable, and `onedef` for variable definitions. Do not rename/remove aliases or add
-  new ones without a specific need and approval.
+- Use `fn` (`inline auto`) for functions, and reserve `proc` (`auto`) for function types and
+  pointers. Use `odef` (`inline`) for shared variable definitions, including per-thread state
+  with `odef thread_local`. `inln` and `noinln` are code generation hints, not linkage.
+  `CX_HIDE` controls symbol visibility where supported, not linkage or privacy.
+  Preserve semantic aliases such as `cons`, `noexce`, `intern`, and `with`. Do not rename,
+  remove or add aliases without a specific need and approval.
 - Prefer function-style casts such as `int(x)` where the type syntax permits. Otherwise
   use `cast(T, x)`. Do not spell raw C-style casts such as `(int)x` or use named C++ casts.
   An unevaluated language trait may name the exact cast it is testing.
@@ -207,8 +210,8 @@ local declarations, assignments, or conditions.
 T*     buf;
 isize  len;
 
-onedef cons isize PTR_SIZE   = size_of(mutaptr);
-onedef cons isize PTR_ALIGN  = align_of(mutaptr);
+odef cons isize PTR_SIZE   = size_of(mutaptr);
+odef cons isize PTR_ALIGN  = align_of(mutaptr);
 
 select_pairs(
     first_left,   first_right,
@@ -229,7 +232,7 @@ Use one space around `=` for those locals; adjacency alone does not justify alig
 
 Put declaration attributes such as `inln`, `noinln`, and `nodisc` before linkage markers
 and other declaration keywords, for example `noinln intern fn helper()` or
-`inln priv fn _helper()`. A preceding `template` or template constraint stays separate.
+`inln fn _helper()`. A preceding `template` or template constraint stays separate.
 
 **Rule — decide wrapping in this order.** Count the complete signature, including indentation,
 attributes, function name, parameters, qualifiers, return type, and any trailing `with`.
@@ -444,6 +447,11 @@ primitives and copying over placement construction for passive types:
   repetition ordinarily does not require repeated construction.
 - `init_list` copies supplied elements. None of these helpers recursively manages resources.
 
+`cx_new` and `cx_make` allocate storage and zero bytes by default without running C++
+initializers. `cx_free` releases raw storage. `cx_delete` releases a structure's owned
+allocation without destroying elements or resetting the descriptor. `mem_free` dispatches
+unsized release. `mem_free_size` supplies the exact allocation extent with zero alignment.
+
 Optional tagged placement support (`CX_ENABLE_PLACEMENT`) is separate and disabled by default.
 Keep custom placement new and matching delete, but do not use them unless explicitly
 requested; retain a `NOTE:(manu)` beside their definitions stating this restriction.
@@ -453,8 +461,9 @@ API semantics.
 
 For `DynamicArray` specifically, the intended aggregate fields are `buf`, `len`, `cap`, `alc`
 in that order, without default member initializers; elements are `PassiveType`. `make` uses
-explicit allocation, by default the heap allocator and `AllocFlag_Zero`; minimum allocated
-capacity 16 is specific to this API. `dynamic_array` is an explicit value factory; `reserve`
+explicit allocation, by default `default_allocator()` and `AllocFlag_Zero`; its minimum
+allocated capacity is 16. `cx_make` uses the supplied length and capacity exactly.
+`dynamic_array` is an explicit value factory; `reserve`
 changes capacity, `resize` zeroes newly exposed element bytes by default, `shrink` preserves live
 data and allocator limitations, and `free` explicitly deallocates while preserving ownership
 on recoverable failure. Maintain alignment, elements, and `0 <= len <= cap`. These examples
@@ -643,7 +652,9 @@ before and after the label.
 
 ## Development workflow and restrictions
 
-- Work primarily in `include/` and `lib/`; inspect relevant code and direct dependencies.
+- libcx is header-only. Put implementations in cohesive headers under `include/`. The CMake
+  `libcx` target is an interface, not a compiled archive.
+- Work primarily in `include/`; inspect relevant code and direct dependencies.
 - Do not inspect or modify `test/`, `extern/`, `build/`, `.cache/`, `.clang-format`,
   or `Doxyfile*` unless requested.
 - Preserve user changes and unrelated code; make focused changes. Add no dependencies
