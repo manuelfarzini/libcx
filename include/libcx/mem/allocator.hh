@@ -45,6 +45,9 @@ using AllocProc = proc (*)(
     - `data`: the context passed to the procedure.
     @inf
     - Supported operations and failure behavior are allocator-specific.
+    - Resize receives the previous allocation extent, not the logical length of an object.
+    - For an unsized free, `old_size` and `align` are both zero. An allocator requiring
+      this metadata rejects the operation without releasing the allocation.
 **/
 struct Allocator
 {
@@ -76,13 +79,16 @@ inln fn mem_alloc(
 }
 
 /**
-    Releases the storage at `ptr` through allocator `a`.
+    Releases the storage at `ptr` without supplying its extent or alignment.
     @arg
     - `a`: the allocator that owns the storage.
     - `ptr`: the storage to release.
     @ret
     - `null, none` if the storage is released.
     - `null, err` if the release fails.
+    @inf
+    - The allocator must support release without size and alignment to accept this request.
+      The heap supports it. Arenas only support bulk release.
 **/
 inln fn mem_free(Allocator a, mutaptr ptr) noexce -> Res<mutaptr, ErrorCode>
 {
@@ -93,6 +99,7 @@ inln fn mem_free(Allocator a, mutaptr ptr) noexce -> Res<mutaptr, ErrorCode>
     Releases storage with its known allocation extent and alignment.
     @req
     - `ptr`, `size` [B], and `align` [B] describe a live allocation belonging to `a`.
+      `size` is the allocation extent, not the logical size of a shorter object in it.
 **/
 inln fn mem_free(
     Allocator a, mutaptr ptr, isize size, isize align
@@ -105,7 +112,7 @@ inln fn mem_free(
     @arg
     - `a`: the allocator that owns the storage.
     - `ptr`: the existing storage, or `null` to allocate new storage.
-    - `old_size`: the existing storage size [B].
+    - `old_size`: the existing allocation extent [B].
     - `new_size`: the requested storage size [B].
     - `align`: the required alignment [B].
     - `flags`: the resize options.
@@ -213,7 +220,7 @@ inln fn heap_free(mutaptr ptr) noexce -> void
     - `old_size`: the existing storage size for resize [B].
     - `flags`: the allocation or resize options.
     @req
-    - `align` is a power of two.
+    - For allocation and resize, `align` is a power of two.
     - For release and resize, `old_ptr` points to storage returned by this allocator.
     - For resize, `old_size` is the size of the storage at `old_ptr`.
     @ret
@@ -229,6 +236,7 @@ inln fn heap_free(mutaptr ptr) noexce -> void
     - The error returned by `mem_zero` if zeroing fails.
     @inf
     - The platform selects manual over-allocation, CRT aligned functions, or `posix_memalign`.
+    - Release needs only the pointer and ignores `old_size` and `align`.
     - Resize preserves the original storage if allocating a replacement fails.
     - If zeroing fails during resize, the manual and POSIX strategies preserve the original
       storage. The CRT strategy releases the resized block.

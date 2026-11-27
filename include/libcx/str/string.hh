@@ -33,7 +33,7 @@ static_assert(same_as<u8, unsigned char> && sizeof(u16) == 2 && sizeof(char16_t)
     - The representation is opaque. Zero initialization produces the empty string.
     @inf
     - Short strings copy by value. Long strings alias their storage when copied.
-    - A long result from `str8_from` borrows. One from `str8_clone_from` is explicitly owned.
+    - A long result from `str8_from` borrows. A clone or allocated format result is owned.
     - Do not modify the bytes through an alias during use. No terminator is required.
 **/
 struct str8
@@ -267,7 +267,8 @@ inln fn str16_from(str16 s) noexce -> str16
 
 /**
     Creates an independent string from `src`. The input contract is that of `str8_from`.
-    Only a long result allocates. Release it once with `free` and the same allocator.
+    Only a long result allocates. Its allocation extent [B] is its length.
+    Release it with the same allocator using unsized `free`, the sized overload, or bulk reset.
 **/
 proc str8_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str8, ErrorCode>;
 proc str16_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str16, ErrorCode>;
@@ -290,14 +291,35 @@ inln fn str16_clone_from(T const& src, Allocator a) noexce -> Res<str16, ErrorCo
 }
 
 /**
-    Resets an inline or owned string to empty. Returns the allocator error on failure and
-    leaves the string unchanged.
+    Resets an inline `str8` or releases an owned `str8` without supplying its allocation extent.
     @req
     - A long `s` owns its storage through `a`. Do not free borrowed storage or aliases.
+    @ret
+    - `none` on success. An allocator error leaves `s` unchanged.
     @inf
     - After a successful release, all long copies and iterators into the allocation are invalid.
 **/
 proc free(str8& s, Allocator a) noexce -> ErrorCode;
+
+/**
+    Releases an owned `str8` with its known allocation extent. Resets an inline `str8`.
+    @req
+    - A long `s` owns its storage through `a`, allocated at byte alignment.
+    - For a long `s`, `extent` [B] is the original allocation extent or the last successful
+      resize extent. `len(s)` is exact for a clone but not necessarily for a formatted result.
+    @ret
+    - `none` on success. An allocator error leaves `s` unchanged.
+**/
+proc free(str8& s, Allocator a, isize extent) noexce -> ErrorCode;
+
+/**
+    Resets an inline `str16` or releases an owned `str16` using its exact byte extent.
+    @req
+    - A long `s` owns its storage through `a` and was allocated for exactly `2 * len(s)` bytes
+      at UTF-16 code-unit alignment. Do not free borrowed storage or aliases.
+    @ret
+    - `none` on success. An allocator error leaves `s` unchanged.
+**/
 proc free(str16& s, Allocator a) noexce -> ErrorCode;
 
 /**
@@ -400,7 +422,7 @@ inln fn operator++(RuneIterator<u16>& it) noexce -> RuneIterator<u16>&
     - `Z.len` if fewer than four slashes are present.
 **/
 template<ZeroString Z>
-comp fn priv__zs_short_fpath_len() noexce -> usize
+comp priv fn _zs_short_fpath_len() noexce -> usize
 {
     cons auto& Src = Z.buf;
     cons usize N = Z.len;
@@ -427,7 +449,7 @@ comp fn priv__zs_short_fpath_len() noexce -> usize
     - The suffix begins at the fourth slash from the end when that slash exists.
     - Otherwise the full source string is retained.
 **/
-template<ZeroString Z, usize M = priv__zs_short_fpath_len<Z>()>
+template<ZeroString Z, usize M = _zs_short_fpath_len<Z>()>
 comp fn zs_short_fpath() noexce -> ZeroString<M> with (M <= Z.len)
 {
     ZeroString<M> res{};
@@ -438,19 +460,6 @@ comp fn zs_short_fpath() noexce -> ZeroString<M> with (M <= Z.len)
     res[i] = '\0';
     return res;
 }
-
-//  comp fn priv__zs_short_fpath(
-//      $Z: ZeroString,
-//      $M := priv__zs_short_fpath_len(Z),
-//  where:
-//      M: Leq(Z.len)
-//  ) -> (res: ZeroString(M)) {
-//      i := 0
-//      for j := Z.len - M; j < Z.len - 1; j++ {
-//          res[i++] = Z[j]
-//      }
-//      res[i] = null
-//  }
 
 }       // namespace str
 }       // namespace cx

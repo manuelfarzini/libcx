@@ -35,11 +35,14 @@ intern fn string_alloc_probe(
         p.size = size;
         p.align = align;
     } else if (mode == AllocMode_Free) {
+        p.matched_extent = p.size == old_size && p.align == align;
+        if (!p.matched_extent) {
+            return {null, AllocErr_InvalidMode};
+        }
         if (p.fail_free) {
             return {null, Err_OpFail};
         }
         ++p.frees;
-        p.matched_extent = p.size == old_size && p.align == align;
     }
     auto a = heap_allocator();
     return a.call(a.data, mode, size, align, ptr, old_size, flags);
@@ -105,10 +108,11 @@ intern fn ownership(TestState& state) noexce -> void
     auto [s8, err8] = str8_clone_from(b8, a);
     CX_REQUIRE(state, !err8 && p.allocations == 1 && p.size == 16 && p.align == 1);
     CX_CHECK(state, begin(s8).next != src && s8[0] == 'a');
+    CX_CHECK(state, free(s8, a) == AllocErr_InvalidMode && len(s8) == 16 && s8[0] == 'a');
     p.fail_free = true;
-    CX_CHECK(state, free(s8, a) == Err_OpFail && len(s8) == 16);
+    CX_CHECK(state, free(s8, a, len(s8)) == Err_OpFail && len(s8) == 16);
     p.fail_free = false;
-    CX_CHECK(state, !free(s8, a) && len(s8) == 0 && p.frees == 1 && p.matched_extent);
+    CX_CHECK(state, !free(s8, a, len(s8)) && len(s8) == 0 && p.frees == 1 && p.matched_extent);
 
     auto [s16, err16] = str16_clone_from(u"abcdefgh", a);
     CX_REQUIRE(state, !err16 && p.allocations == 2 && p.size == 16 && p.align == 2);

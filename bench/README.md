@@ -81,12 +81,96 @@ counts are unchanged. The optional `snprintf`, gb, and stb comparison was
 rerun and matched the same output bytes as before, except for gb's unsupported
 scientific notation.
 
-The 64 KiB padding case exposes the trade-off of exact extents. With an early
+The 64 KiB padding case exposed the trade-off of exact extents. With an early
 256-byte staging buffer it took about 153 µs on this heap. Batching 4 KiB cuts
 that to 21 µs, but repeated growth can still copy the prefix, unlike geometric
-growth. The 4 KiB padding case fits one batch and allocates only once. For very
-large fragmented output, consider a caller-sized buffer or a Writer over
-caller-managed storage.
+growth. The 4 KiB padding case fits one batch and allocates only once.
+
+### Geometric growth comparison
+
+Nine alternating runs on the same M1 Pro with Clang 23.1.6, `-O3`, no LTO,
+and assertions disabled. The same benchmark object was linked against the
+`e4788d2` and geometric-growth libraries. The output checksums matched.
+
+| Output | `e4788d2` exact growth | Geometric growth |
+| --- | ---: | ---: |
+| Inline 15 B | 36.0 ns | 35.9 ns |
+| Allocated 16 B | 64.5 ns | 61.2 ns |
+| Allocated ~1800 B mixed | 248.6 ns | 251.2 ns |
+| Allocated 4 KiB padded | 193.7 ns | 155.8 ns |
+| Allocated 64 KiB padded | 21.64 µs | 4.52 µs |
+| Allocated 96 KiB padded | 77.74 µs | 8.68 µs |
+| Allocated 320 KiB padded | 360.46 µs | 27.98 µs |
+| Allocated 768 KiB padded | 2.27 ms | 187.75 µs |
+| Allocated 1,573,000 B padded | 9.91 ms | 593.50 µs |
+| Allocated 1,573,000 B contiguous | 191.52 µs | 192.68 µs |
+
+The padded cases emit in small chunks. Each large case makes one initial
+allocation and one caller-side free. The counters below are from one untimed
+call per workload. Copy bytes are old extents on moving resizes, which the
+default macOS heap path copies. Peak is the largest sum of simultaneously
+live requested extents during a move. It excludes stack staging, input
+storage, allocator overhead, and RSS.
+
+| Output | Resizes, exact → geometric | Copy bytes, exact → geometric | Peak bytes, exact → geometric | End slack, geometric |
+| --- | ---: | ---: | ---: | ---: |
+| 96 KiB padded | 23 → 5 | 1,130,496 → 126,976 | 192,512 → 196,608 | 32,768 B |
+| 320 KiB padded | 79 → 7 | 12,943,360 → 520,192 | 651,264 → 786,432 | 196,608 B |
+| 768 KiB padded | 191 → 9 | 75,104,256 → 1,699,840 | 1,568,768 → 1,474,560 | 32,768 B |
+| 1,573,000 B padded | 384 → 12 | 302,776,320 → 4,823,040 | 3,145,864 → 2,880,000 | 27,000 B |
+| 1,573,000 B contiguous | 0 → 0 | 0 → 0 | 1,573,000 → 1,573,000 | 0 B |
+
+The transition sweep tested 64, 128, 256, 512, and 1024 KiB with otherwise
+identical code. At 320 KiB the two earliest transitions took 46–49 µs; 256
+and 512 KiB both took about 28 µs, but 256 KiB retained no slack for that
+particular length. At 768 KiB, 512 KiB took 184 µs with 32 KiB slack, versus
+219 µs with about 13 KiB slack at 256 KiB and 158 µs with 256 KiB slack at
+1024 KiB. At 1,573,000 B, the same three thresholds took about 747, 570, and
+509 µs respectively. The selected 512 KiB transition is a compromise, not a
+universal optimum. Retained capacity depends on where output ends within a
+growth step.
+
+### Odin implementation notes
+
+Sources inspected at [Odin `405717940a6e`](https://github.com/odin-lang/Odin/tree/405717940a6e4f1a40d825d1b63c8532849f1c2d):
+
+- `core/fmt/fmt.odin`: `aprint*` constructs `strings.Builder` and passes it
+  through `sbprint*` into `wprint*`. `_stage_begin` skips staging for a builder,
+  and `_write_fast` copies directly into spare builder capacity.
+  `core/bufio/writer.odin` handles short writes and retains unsubmitted bytes.
+  `core/strings/builder.odin` connects `_builder_stream_proc` to `write_bytes`
+  and `append`. `to_string` returns `string(b.buf[:])`, dropping capacity
+  without allocating or copying. `base/runtime/core.odin` defines the
+  pointer/length and pointer/length/capacity/allocator layouts.
+- `base/runtime/core_builtin.odin`: `_append_elems` grows geometrically and
+  attempts a partial append into spare capacity if reserve fails.
+  `_reserve_dynamic_array` passes the old capacity in bytes and updates the
+  pointer and capacity only on success. The compiler-facing
+  `base/runtime/dynamic_array_internal.odin` also uses geometric growth.
+  libcx keeps SSO and the existing Writer staging, which batches small
+  writes without a builder-specific dispatch in the shared formatter. It
+  uses `mem_resize` directly because the existing `DynamicArray` reserve
+  operation has its own doubling policy.
+- `delete_string` passes **length** to `mem_free_with_size` in
+  `base/runtime/internal.odin`, unlike `delete_dynamic_array`, which passes
+  capacity. `base/runtime/heap_allocator.odin` ignores the size on free.
+  `heap_allocator_unix.odin` and `heap_allocator_orca.odin` use libc
+  allocation/reallocation. `heap_allocator_windows.odin` uses process-heap
+  operations. The separately selected `wasm_allocator.odin` also frees by
+  pointer. libcx keeps its heap backends and uses unsized free for `str8`
+  rather than passing logical length as exact extent.
+- `core/mem/allocators.odin`: `arena_allocator_proc` uses bulk free and
+  `arena_resize_bytes_non_zeroed` can grow a last allocation in place.
+  `compat_allocator_proc` stores size and alignment in a prefix, while
+  `core/mem/tracking_allocator.odin` keeps a separate map and forwards the
+  caller's arguments to the backing allocator. libcx adds neither.
+  Odin's `_mem_resize` can fall back to allocate/copy/free on unsupported
+  resize; libcx stops instead so formatting never depends on individual free.
+- Reviewed the staged writer/short-write tests in
+  `tests/core/fmt/test_core_fmt_stage.odin`, the bounded builder tests in
+  `tests/core/strings/test_core_strings.odin`, and the arena/compatibility
+  cases in `tests/core/mem/test_mem_resize.odin`. No Odin capacity benchmark
+  was run.
 
 ### Optional reference formats
 

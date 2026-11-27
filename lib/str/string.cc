@@ -46,7 +46,18 @@ proc str16_clone_from(str16 const& s, Allocator a) noexce -> Res<str16, ErrorCod
 proc free(str8& s, Allocator a) noexce -> ErrorCode
 {
     if (s.rep[15] >= 0x80) {
-        auto [_, err] = mem_free(a, mutaptr(_str_storage(s)), len(s), align_of(u8))
+        auto [_, err] = mem_free(a, mutaptr(_str_storage(s)))
+            or_return err;
+    }
+    s = {};
+    return none;
+}
+
+proc free(str8& s, Allocator a, isize extent) noexce -> ErrorCode
+{
+    if (s.rep[15] >= 0x80) {
+        cx_assert(extent >= len(s));
+        auto [_, err] = mem_free(a, mutaptr(_str_storage(s)), extent, align_of(u8))
             or_return err;
     }
     s = {};

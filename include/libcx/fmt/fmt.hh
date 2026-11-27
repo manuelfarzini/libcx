@@ -33,9 +33,9 @@ inln cons fn fmt_rune(Rune value) noexce -> FmtRune
 
 // Internal argument representation shared by the template front end and compiled formatter.
 #if CX_HAS_INT128
-using FmtUInt = u128;
+    using FmtUInt = u128;
 #else
-using FmtUInt = u64;
+    using FmtUInt = u64;
 #endif
 
 enum FmtKind : u8
@@ -150,19 +150,19 @@ struct FmtFile
     File  file;
 };
 
-CX_HIDE proc cx__format(
+CX_HIDE fn cx__format(
     Writer& w, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> isize;
-CX_HIDE proc cx__format(
+CX_HIDE fn cx__format(
     FmtFile target, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> isize;
-CX_HIDE proc cx__format(
+CX_HIDE fn cx__format(
     Io io, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> isize;
-CX_HIDE proc cx__format(
+CX_HIDE fn cx__format(
     Slice<u8> buf, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> str8;
-CX_HIDE proc cx__format(
+CX_HIDE fn cx__format(
     Allocator a, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> str8;
 
@@ -173,7 +173,7 @@ template<typename Dest, typename... Ts>
 inln CX_HIDE fn cx__format_values(
     Dest& dest, str8 const* pattern, b32 newline, Ts const&... values
 ) noexce -> auto {
-    if constexpr (sizeof...(Ts) == 0) {
+    if constexpr (va_size(Ts) == 0) {
         return cx__format(dest, pattern, {}, newline);
     } else {
         FmtArg args[]{cx__fmt_arg(values)...};

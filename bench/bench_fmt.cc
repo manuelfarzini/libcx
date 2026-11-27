@@ -208,12 +208,12 @@ intern fn bench_allocated(cstring text) noexce -> u64
 
 intern fn bench_padding() noexce -> u64
 {
-    cons isize iterations = 200;
     cstring patterns[]{"%4096d", "%65536d"};
     isize widths[]{4096, 65536};
     auto a = heap_allocator();
     u64 sum = 0;
     for (isize i = 0; i < 2; ++i) {
+        isize iterations = i == 0 ? 20000 : 200;
         u64 start = clock_ns();
         for (isize value = 0; value < iterations; ++value) {
             auto text = aprintf(a, patterns[i], value);
@@ -224,6 +224,81 @@ intern fn bench_padding() noexce -> u64
         f64 ns = f64(clock_ns() - start) / iterations;
         ::printf("allocated pad %-6ld %8.1f ns/call\n", cast(long, widths[i]), ns);
     }
+    return sum;
+}
+
+struct GrowthStats
+{
+    isize  allocs;
+    isize  resizes;
+    isize  frees;
+    isize  cap;
+    isize  moved_bytes;
+    isize  peak_bytes;
+};
+
+intern fn measure_growth(
+    mutaptr data, AllocMode mode, isize size, isize align,
+    mutaptr ptr, isize old_size, AllocFlag flags
+) noexce -> Res<mutaptr, ErrorCode> {
+    auto& stats = *cast(GrowthStats*, data);
+    uptr old_addr = uptr(ptr);
+    auto heap = heap_allocator();
+    auto [result, err] = heap.call(heap.data, mode, size, align, ptr, old_size, flags)
+        or_return {result, err};
+    if (mode == AllocMode_Free) {
+        ++stats.frees;
+    } else {
+        stats.allocs += mode == AllocMode_Alloc;
+        stats.resizes += mode == AllocMode_Resize;
+        stats.cap = size;
+        isize moved = mode == AllocMode_Resize && old_addr != uptr(result) ? old_size : 0;
+        stats.moved_bytes += moved;
+        isize peak = size + moved;
+        if (peak > stats.peak_bytes) {
+            stats.peak_bytes = peak;
+        }
+    }
+    return {result, none};
+}
+
+intern fn bench_large_growth() noexce -> u64
+{
+    auto heap = heap_allocator();
+    cons isize size = 1573000;
+    auto [data, err] = mem_alloc(heap, size, align_of(u8), AllocFlag_None);
+    cx_assert_hard(!err, "Benchmark input allocation failed");
+    ::memset(data, 'a', size);
+    auto input = str8_from(data, size);
+    cstring patterns[]{"%98304d", "%327680d", "%786432d", "%1573000d", "%s"};
+    isize widths[]{98304, 327680, 786432, size, size};
+    isize rounds[]{200, 48, 16, 8, 200};
+    u64 sum = 0;
+    for (isize i = 0; i < 5; ++i) {
+        b32 contiguous = i == 4;
+        u64 start = clock_ns();
+        for (isize j = 0; j < rounds[i]; ++j) {
+            auto text = contiguous ? aprintf(heap, patterns[i], input)
+                                   : aprintf(heap, patterns[i], j);
+            cx_assert_hard(len(text) == widths[i], "Benchmark short result");
+            sum += u64(len(text)) + text[0] + text[len(text) - 1];
+            cx_assert_hard(!free(text, heap), "Benchmark release failed");
+        }
+        f64 ns = f64(clock_ns() - start) / f64(rounds[i]);
+        GrowthStats stats{};
+        Allocator meter{measure_growth, &stats};
+        auto sample = contiguous ? aprintf(meter, patterns[i], input)
+                                 : aprintf(meter, patterns[i], 7);
+        cx_assert_hard(len(sample) == widths[i] && !free(sample, meter), "Benchmark sample failed");
+        ::printf("growth %s %-7lld %10.1f ns/call"
+                 "  (%lld alloc, %lld resize, %lld free, %lld moved B, %lld slack B,"
+                 " %lld peak B)\n",
+                 contiguous ? "bulk" : "pad ", cast(long long, widths[i]), ns,
+                 cast(long long, stats.allocs), cast(long long, stats.resizes),
+                 cast(long long, stats.frees), cast(long long, stats.moved_bytes),
+                 cast(long long, stats.cap - widths[i]), cast(long long, stats.peak_bytes));
+    }
+    cx_assert_hard(!mem_free(heap, data).e1, "Benchmark input release failed");
     return sum;
 }
 
@@ -329,6 +404,7 @@ int main()
     checksum += bench_formats(more);
     checksum += bench_allocated(more);
     checksum += bench_padding();
+    checksum += bench_large_growth();
     checksum += bench_writer();
     checksum += bench_file(more);
     ::printf("checksum %llu\n", cast(unsigned long long, checksum));

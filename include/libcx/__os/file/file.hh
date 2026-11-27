@@ -106,14 +106,14 @@ union FileDescriptor
 struct FileOperations;
 
 #define CX_FILE_OPEN(fun_name) \
-    proc fun_name(FileDescriptor* fd, FileMode mode, cstring name) noexce -> FileError
+    func fun_name(FileDescriptor* fd, FileMode mode, cstring name) noexce -> FileError
 #define CX_FILE_READ_AT(fun_name) \
-    proc fun_name(FileDescriptor fd, mutaptr buf, isize size, i64 off, isize* read) noexce -> i32
+    func fun_name(FileDescriptor fd, mutaptr buf, isize size, i64 off, isize* read) noexce -> i32
 #define CX_FILE_WRITE_AT(fun_name) \
-    proc fun_name(FileDescriptor fd, readptr buf, isize size, i64 off, isize* written) noexce -> i32
+    func fun_name(FileDescriptor fd, readptr buf, isize size, i64 off, isize* written) noexce -> i32
 #define CX_FILE_SEEK(fun_name) \
-    proc fun_name(FileDescriptor fd, i64 cur_off, FileWhence whence, i64* new_off) noexce -> i32
-#define CX_FILE_CLOSE(fun_name) proc fun_name(FileDescriptor fd) noexce -> void
+    func fun_name(FileDescriptor fd, i64 cur_off, FileWhence whence, i64* new_off) noexce -> i32
+#define CX_FILE_CLOSE(fun_name) func fun_name(FileDescriptor fd) noexce -> void
 
 typedef CX_FILE_READ_AT(FileReadProc);
 typedef CX_FILE_WRITE_AT(FileWriteProc);

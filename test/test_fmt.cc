@@ -224,8 +224,11 @@ struct FmtAllocation
     isize      extent;
     mutaptr    ptr;
     b32        fail_alloc;
+    isize      fail_resize_at;
     ErrorCode  grow_err;
     b32        matched;
+    b32        sized_free_only;
+    isize      requests[32];
 };
 
 intern fn tracking_allocator(
@@ -235,22 +238,37 @@ intern fn tracking_allocator(
     auto& a = *cast(FmtAllocation*, data);
     if (mode == AllocMode_Alloc) {
         ++a.allocations;
+        a.matched &= old_size == 0 && ptr == null && align == 1 && flags == AllocFlag_None;
         if (a.fail_alloc) {
             return {null, AllocErr_Exhausted};
         }
     } else if (mode == AllocMode_Resize) {
+        if (a.resizes < isize(sizeof(a.requests) / sizeof(a.requests[0]))) {
+            a.requests[a.resizes] = size;
+        }
         ++a.resizes;
         a.matched &= ptr == a.ptr && old_size == a.extent && align == 1;
+        if (!a.matched) {
+            return {ptr, Err_InvalidArg};
+        }
         if (size < old_size) {
             ++a.shrinks;
             return {ptr, AllocErr_InvalidMode};
         }
-        if (a.grow_err) {
+        if (a.grow_err && (a.fail_resize_at == 0 || a.resizes == a.fail_resize_at)) {
             return {ptr, a.grow_err};
         }
     } else if (mode == AllocMode_Free) {
+        if (a.sized_free_only && old_size == 0 && align == 0) {
+            return {null, AllocErr_InvalidMode};
+        }
         ++a.frees;
-        a.matched &= ptr == a.ptr && old_size == a.extent && align == 1;
+        a.matched &= ptr == a.ptr &&
+                     (a.sized_free_only ? old_size == a.extent && align == 1 :
+                                          old_size == 0 && align == 0);
+        if (!a.matched) {
+            return {null, Err_InvalidArg};
+        }
     }
     auto [result, err] = a.backing.call(a.backing.data, mode, size, align, ptr, old_size, flags);
     if (!err && (mode == AllocMode_Alloc || mode == AllocMode_Resize)) {
@@ -301,12 +319,28 @@ intern fn allocated_output(TestState& state) noexce -> void
     CX_CHECK(state, !free(grow, a) && probe.resizes == 2 && probe.frees == 3 && probe.matched);
 
     probe.grow_err = none;
-    auto exact = aprintfn(a, "%s%d", cstring(text), 1);
+    auto grown = aprintfn(a, "%s%d", cstring(text), 1);
     char expected[size + 3];
     ::snprintf(expected, sizeof(expected), "%s1\n", text);
-    CX_CHECK(state, equal_text(exact, expected) && probe.extent == len(exact));
-    CX_CHECK(state, !free(exact, a) && probe.resizes == 3 && probe.shrinks == 0 &&
+    CX_CHECK(state, equal_text(grown, expected) && probe.extent == 2 * size);
+    CX_CHECK(state, !free(grown, a) && probe.resizes == 3 && probe.shrinks == 0 &&
                     probe.frees == 4 && probe.matched);
+
+    probe.grow_err = AllocErr_Exhausted;
+    probe.fail_resize_at = probe.resizes + 2;
+    auto spare = aprintfn(a, "%s!!%s%v", cstring(text), cstring(text), Position{3, 4, &calls});
+    CX_REQUIRE(state, len(spare) == 2 * size && probe.extent == 2 * size && calls == 1);
+    CX_CHECK(state, spare[size - 1] == 'a' && spare[size] == '!' && spare[size + 1] == '!' &&
+                    spare[len(spare) - 1] == 'a' && begin(spare).next == probe.ptr);
+    CX_CHECK(state, !free(spare, a) && probe.resizes == 5 && probe.shrinks == 0 &&
+                    probe.frees == 5 && probe.matched);
+
+    probe.sized_free_only = true;
+    probe.grow_err = none;
+    auto sized = aprintfn(a, "%s%d", cstring(text), 1);
+    CX_CHECK(state, equal_text(sized, expected) && probe.extent > len(sized));
+    CX_CHECK(state, free(sized, a) == AllocErr_InvalidMode && equal_text(sized, expected));
+    CX_CHECK(state, !free(sized, a, probe.extent) && probe.frees == 6 && probe.matched);
     auto plain = aprint("x", 1);
     CX_CHECK(state, equal_text(plain, "x 1"));
     CX_CHECK(state, equal_text(aprintn(2), "2\n"));
@@ -317,11 +351,47 @@ intern fn allocated_output(TestState& state) noexce -> void
     CX_CHECK(state, !free(heap, heap_allocator()));
 }
 
+intern fn geometric_growth(TestState& state) noexce -> void
+{
+    FmtAllocation probe{};
+    probe.backing = heap_allocator();
+    probe.matched = true;
+    Allocator a{tracking_allocator, &probe};
+    auto result = aprintf(a, "%1573000d", 42);
+    defer(CX_CHECK(state, !free(result, a) && probe.frees == 1));
+    CX_REQUIRE(state, len(result) == 1573000);
+    CX_CHECK(state, result[0] == ' ' && result[4096] == ' ' && result[len(result) - 2] == '4' &&
+                    result[len(result) - 1] == '2' && begin(result).next == probe.ptr);
+    CX_REQUIRE(state, probe.allocations == 1 && probe.resizes >= 2 && probe.resizes < 32);
+    CX_CHECK(state, probe.matched && probe.frees == 0 && probe.shrinks == 0);
+    isize cap = 4096;
+    b32 conservative = false;
+    for (isize i = 0; i < probe.resizes; ++i) {
+        conservative = cap >= 512 * 1024;
+        CX_CHECK(state, probe.requests[i] == (conservative ? cap + cap / 4 : 2 * cap));
+        cap = probe.requests[i];
+    }
+    CX_CHECK(state, conservative && cap == probe.extent && cap > len(result));
+
+    FmtAllocation bulk_probe{};
+    bulk_probe.backing = heap_allocator();
+    bulk_probe.matched = true;
+    Allocator bulk_allocator{tracking_allocator, &bulk_probe};
+    u8 bytes[12288];
+    ::memset(bytes, 'x', sizeof(bytes));
+    auto bulk = aprintf(bulk_allocator, "%s%s",
+                        str8_from(bytes, 4097), str8_from(bytes, sizeof(bytes)));
+    defer(CX_CHECK(state, !free(bulk, bulk_allocator) && bulk_probe.frees == 1));
+    CX_CHECK(state, len(bulk) == 4097 + isize(sizeof(bytes)) && bulk_probe.extent == len(bulk));
+    CX_CHECK(state, bulk_probe.allocations == 1 && bulk_probe.resizes == 1 &&
+                    bulk_probe.shrinks == 0 && bulk_probe.matched);
+}
+
 intern fn arena_output(TestState& state) noexce -> void
 {
     cons isize size = 4097;
     Arena arena{};
-    CX_REQUIRE(state, !arena_init(arena, size + 32));
+    CX_REQUIRE(state, !arena_init(arena, 2 * size + 32));
     defer(arena_deinit(arena));
     auto a = arena_allocator(arena);
     auto small = aprint(a, "inline");
@@ -338,7 +408,7 @@ intern fn arena_output(TestState& state) noexce -> void
     ::memset(text, 'z', size);
     text[size] = 0;
     auto grown = aprintfn(a, "%s!", cstring(text));
-    CX_REQUIRE(state, arena.pos == size + 2 && len(grown) == size + 2);
+    CX_REQUIRE(state, arena.pos == 2 * size && len(grown) == size + 2);
     CX_CHECK(state, grown[size - 1] == 'z' && grown[size] == '!' && grown[size + 1] == '\n');
     CX_REQUIRE(state, !mem_free_all(a).e1 && arena.pos == 0);
 
@@ -346,9 +416,11 @@ intern fn arena_output(TestState& state) noexce -> void
     probe.backing = a;
     probe.matched = true;
     Allocator custom{tracking_allocator, &probe};
-    auto partial = aprintfn(custom, "%s%s", cstring(text), cstring(text));
-    CX_CHECK(state, equal_text(partial, text) && probe.extent == size && arena.pos == size);
-    CX_CHECK(state, probe.allocations == 1 && probe.resizes == 1 &&
+    auto partial = aprintfn(custom, "%s%s%s", cstring(text), cstring(text), cstring(text));
+    CX_REQUIRE(state, len(partial) == 2 * size && probe.extent == 2 * size &&
+                      arena.pos == 2 * size);
+    CX_CHECK(state, partial[0] == 'z' && partial[len(partial) - 1] == 'z');
+    CX_CHECK(state, probe.allocations == 1 && probe.resizes == 2 &&
                     probe.frees == 0 && probe.matched);
     CX_CHECK(state, !mem_free_all(custom).e1 && arena.pos == 0);
     probe.grow_err = AllocErr_InvalidMode;
@@ -546,6 +618,7 @@ int main(int argc, char** argv)
     cx::test_run(state, "format contracts without assertions", cx::format_contracts);
 #endif
     cx::test_run(state, "allocated output", cx::allocated_output);
+    cx::test_run(state, "geometric growth", cx::geometric_growth);
     cx::test_run(state, "arena output", cx::arena_output);
     cx::test_run(state, "writers and I/O", cx::writers_and_io);
     cx::test_run(state, "native file output", cx::native_file_output);

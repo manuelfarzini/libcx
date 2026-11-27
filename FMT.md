@@ -32,10 +32,13 @@ or seven code units (`str16`) and does not need a terminator.
   without allocation. Long `*_from` borrows; long `*_clone_from` owns an exact
   allocation and fails with an empty string and the allocator error.
 - `free(s, allocator)` resets inline strings without calling the allocator.
-  For an owned long string, it supplies the byte extent (`len(s)` or
-  `2 * len(s)`) and requested alignment (1 or 2). Failed release leaves `s`
-  unchanged. Never free borrowed storage or multiple copies of the same owned
-  string. Copies of a long string alias one allocation; short copies are independent.
+  For an owned long `str8`, it requests unsized release: the allocator receives
+  zero for both extent and alignment. If the exact allocation extent is known,
+  `free(s, allocator, extent)` supplies it at byte alignment. Use `len(s)` as
+  the extent only when it is known to match, such as for a clone. For an owned
+  long `str16`, `free(s, allocator)` still supplies `2 * len(s)` and alignment 2.
+  Failed release leaves `s` unchanged. Never free borrowed storage or multiple
+  copies of the same owned string.
 - `len` and `s[i]` count or access code units, not runes. `len` is O(1) on
   length-delimited strings and O(n) on C strings. UTF-8 C strings use the native
   `strlen` implementation; UTF-16 C strings scan their actual unit type.
@@ -132,21 +135,26 @@ matters.
   prefix. Up to 15 bytes are copied inline. Longer results borrow the buffer,
   which must remain alive and unchanged while the result is in use.
 - Allocated forms default to `heap_allocator()`. Up to 15 bytes are copied
-  inline without allocation. A 4 KiB stack buffer batches writes before
-  allocating or growing the result. If the first allocation fails, up to 15
-  bytes of the prefix can still be returned inline. If a later growth fails,
-  the existing allocated prefix is returned without the uncommitted batch.
-  The procedure does not retry with a smaller request. If no bytes were
-  produced, the result is empty.
-- Each successful allocation or resize requests exactly the committed length
-  at byte alignment. An allocator must preserve the previous allocation and
-  its contents on failed growth. An unsupported resize stops formatting just
-  like an exhausted allocator. There is no final shrink and formatting never
-  requests an individual free. Release a long result with
-  `free(s, original_allocator)` if the allocator supports individual release.
-  For arenas and other bulk-lifetime allocators, reclaim the backing storage
-  according to their lifetime rules. An arena reset or deinit invalidates long
-  results, but not copies held inline.
+  inline without allocation. A 4 KiB stack buffer batches small writes. The
+  first allocation requests the size needed. On growth, the builder doubles
+  capacity below 512 KiB and adds one quarter at or above it, rounding that
+  increment down. It always requests at least the needed bytes. If the
+  geometric size would overflow, it requests just the needed bytes.
+- The builder passes the previous **capacity**, not its committed length, to
+  resize. The allocator must preserve the old block and its contents on
+  failure. On an exhausted or unsupported allocation or resize, formatting
+  copies only what fits in the existing allocation or inline storage, then
+  stops. There is no retry with a smaller request. Bytes left only in the
+  stack buffer are not part of the result.
+- Formatting transfers the backing allocation and its logical length without
+  a final shrink, copy, or individual free. The returned `str8` does not
+  store capacity. Free long results with `free(s, original_allocator)` if
+  the allocator supports unsized release, or reclaim them through the
+  allocator's bulk lifetime. An arena reset or deinit invalidates long
+  results but not copies held inline. If a custom allocator requires sized
+  release and has no bulk lifetime, the caller must independently know the
+  exact extent and use the sized overload. Do not pass the string length
+  as a guess or use an allocator with no suitable release path.
 - Input storage and the destination's writable storage must not overlap.
   Valid input and borrowed pointers must remain alive for the synchronous call.
 

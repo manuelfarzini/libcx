@@ -3,6 +3,7 @@
 
 #include "libcx/conf/prelude.hh"
 #include "libcx/io/file_stream.hh"
+#include "libcx/mem/allocator.hh"
 
 namespace cx {
 inline namespace fmt {
@@ -631,53 +632,72 @@ struct FmtBuilder
     Allocator  alc;
     u8*        buf;
     isize      len;
+    isize      cap;
     b32        failed;
     u8         small[15];
 };
 
+onedef cons isize FMT_GROWTH_THRESHOLD = 512 * 1024;
+
+priv cons fn _grown_capacity(isize cap, isize required) noexce -> isize
+{
+    isize step = cap < FMT_GROWTH_THRESHOLD ? cap : cap / 4;
+    if (cap > ISIZE_MAX - step) {
+        return required;
+    }
+    isize grown = cap + step;
+    return grown > required ? grown : required;
+}
+
+static_assert(_grown_capacity(ISIZE_MAX - 9, ISIZE_MAX - 8) == ISIZE_MAX - 8);
+
 priv fn _append_bytes(mutaptr data, readptr src, isize n) noexce -> Res<isize, ErrorCode>
 {
     auto& b = *cast(FmtBuilder*, data);
-    isize total = b.len + n;
-    if (total <= isize(sizeof(b.small))) {
-        mem_move(b.small + b.len, src, n);
-    } else {
-        // Keep the logical allocation extent equal to the committed length.
-        auto [ptr, err] = mem_resize(b.alc, b.buf, b.len, total, align_of(u8), AllocFlag_None)
-            or_else {
-                b.failed = true;
-                if (b.buf != null) {
-                    return {0, err};
-                }
-                // A failed promotion can still return an inline prefix of this write.
-                isize room = isize(sizeof(b.small)) - b.len;
-                if (room != 0) {
-                    mem_move(b.small + b.len, src, room);
-                    b.len += room;
-                }
-                return {room, err};
+    isize room = b.cap - b.len;
+    ErrorCode err = none;
+    if (n > room) {
+        isize required = b.len + n;
+        isize old_cap = b.buf == null ? 0 : b.cap;
+        isize cap = _grown_capacity(old_cap, required);
+        auto [ptr, resize_err] =
+            mem_resize(b.alc, b.buf, old_cap, cap, align_of(u8), AllocFlag_None);
+        if (resize_err) {
+            // Preserve the existing allocation and append only what still fits.
+            b.failed = true;
+            err = resize_err;
+            n = room;
+        } else {
+            if (b.buf == null && b.len != 0) {
+                mem_move(ptr, b.small, b.len);
             }
-        if (b.buf == null && b.len != 0) {
-            mem_move(ptr, b.small, b.len);
+            b.buf = byteptr(ptr);
+            b.cap = cap;
         }
-        b.buf = byteptr(ptr);
-        mem_move(b.buf + b.len, src, n);
     }
-    b.len = total;
-    return {n, none};
+    if (n != 0) {
+        auto dst = b.buf == null ? b.small : b.buf;
+        mem_move(dst + b.len, src, n);
+        b.len += n;
+    }
+    return {n, err};
 }
 
 proc cx__format(
     Allocator a, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> str8 {
-    FmtBuilder b{a, null, 0, false, {}};
-    // Batch small writes so each field need not trigger an exact-size resize.
+    FmtBuilder b{a, null, 0, sizeof(FmtBuilder::small), false, {}};
     u8 scratch[4096];
     auto w = writer(_append_bytes, &b, slice(scratch));
     FmtOutput out{w, 0};
     _format(out, pattern, args, newline);
-    if (b.len == 0 && w.len <= isize(sizeof(b.small))) {
-        return str8_from(scratch, w.len);
+    if (b.len == 0) {
+        if (w.len <= b.cap) {
+            return str8_from(scratch, w.len);
+        }
+        auto [s, err] = str8_clone_from(scratch, w.len, a)
+            or_return str8_from(scratch, b.cap);
+        return s;
     }
     if (!b.failed) {
         flush(w);
