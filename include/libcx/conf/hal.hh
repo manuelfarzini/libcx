@@ -2,6 +2,11 @@
 
 #ifndef CX_CONF_HAL_HH
 #define CX_CONF_HAL_HH
+
+#if !defined(__clang__)
+#    error "libcx requires Clang."
+#endif
+
 // Architecture
 // Supported: 32 bit and 64 bit
 
@@ -107,7 +112,7 @@
 #endif
 
 // Compiler
-// Supported: MSVC, GCC, clang
+// Legacy compiler flags used by the deprecated modules.
 
 #ifndef CX_COMPILER
 #    define CX_COMPILER 0
@@ -136,11 +141,6 @@
 #        undef CX_COMPILER_APPLE
 #        define CX_COMPILER_APPLE 1
 #    endif
-#elif defined(__GNUC__)
-#    undef CX_COMPILER_GCC
-#    define CX_COMPILER_GCC 1
-#else
-#    error "This compiler is not supported"
 #endif
 
 // Endianness

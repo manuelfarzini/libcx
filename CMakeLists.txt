@@ -34,11 +34,16 @@ endfunction()
 #-- PROJECT --#
 
 cmake_minimum_required(VERSION 4.2.1)
-project(libcx)
+project(libcx LANGUAGES CXX)
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+  message(FATAL_ERROR "libcx requires Clang. Set CMAKE_CXX_COMPILER to clang++ or clang-cl.")
+endif()
 include(CTest)
 
 ### C++ standard
-set(CMAKE_CXX_STANDARD 23)
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 23)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -52,7 +57,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 ### Compiler flags
 set(CFLAGS "")
-if(NOT MSVC)
+if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   list(APPEND CFLAGS
     -Wall
     -Wextra
@@ -81,6 +86,10 @@ add_executable(bench_array_growth EXCLUDE_FROM_ALL bench/bench_array_growth.cc)
 target_link_libraries(bench_array_growth PRIVATE libcx)
 target_compile_options(bench_array_growth PRIVATE ${CFLAGS})
 
+add_executable(bench_mem_copy EXCLUDE_FROM_ALL bench/bench_mem_copy.cc)
+target_link_libraries(bench_mem_copy PRIVATE libcx)
+target_compile_options(bench_mem_copy PRIVATE ${CFLAGS})
+
 #-- TESTS --#
 
 if(BUILD_TESTING)
@@ -89,7 +98,7 @@ if(BUILD_TESTING)
   function(libcx_add_test name source)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE libcx)
-    if(MSVC)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
       target_compile_options(${name} PRIVATE /W4 /permissive- /GR-)
     else()
       target_compile_options(${name} PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
@@ -99,6 +108,8 @@ if(BUILD_TESTING)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
 
+  libcx_add_test(test_base test/test_base.cc)
+  target_sources(test_base PRIVATE test/test_base_peer.cc)
   libcx_add_test(test_memory test/test_memory.cc)
   libcx_add_test(test_foundation test/test_foundation.cc)
   set_tests_properties(test_foundation PROPERTIES TIMEOUT 30)

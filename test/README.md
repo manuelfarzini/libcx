@@ -1,12 +1,23 @@
 # libcx tests
 
-Build and run the active suites with CMake and CTest:
+Build and run the base suite with Clang, CMake and CTest:
 
 ```sh
-CXX=clang++ cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build --target tests
-ctest --test-dir build --output-on-failure
+cmake -S . -B build/clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_TESTING=ON
+cmake --build build/clang --target test_base
+ctest --test-dir build/clang -R '^test_base$' --output-on-failure
 ```
+
+On Windows, use a Visual Studio Developer PowerShell with LLVM and the Windows SDK installed:
+
+```powershell
+cmake -S . -B build/clang-cl -T ClangCL -A x64 -DBUILD_TESTING=ON
+cmake --build build/clang-cl --config Debug --target test_base
+ctest --test-dir build/clang-cl -C Debug -R '^test_base$' --output-on-failure
+```
+
+Select one compiler per build directory. Use `--target tests` to build all the suites during
+whole-project validation.
 
 The active suites are listed explicitly in `CMakeLists.txt`. They compile directly against
 the headers and do not link a libcx archive. `test_foundation` covers typed allocation,

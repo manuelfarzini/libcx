@@ -1,4 +1,7 @@
 build/
+bench/
 .cache/
 .clice/
+.pixi/
 *__novers
+

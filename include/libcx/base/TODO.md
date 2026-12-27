@@ -1,0 +1,1 @@
+- Revisit a primitive `bit_set` type. `AllocModeSet` uses a `u32` mask for now.

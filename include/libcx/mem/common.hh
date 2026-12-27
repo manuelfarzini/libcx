@@ -18,8 +18,7 @@
 
 // NOTE:(manu) Custom placement new/delete must not be used unless explicitly requested.
 
-struct PlaceTag
-{};
+struct PlaceTag {};
 
 CX_HIDE nodisc cons fn operator new(usize, mutaptr __p, PlaceTag) noexce -> mutaptr
 {

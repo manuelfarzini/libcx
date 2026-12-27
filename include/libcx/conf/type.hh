@@ -16,9 +16,8 @@ using Void = void;  // templated void for sfinae
 template<typename T>
 using initls = std::initializer_list<T>;
 
-struct EmptyType
-{};
-odef cons EmptyType Empty;
+struct EmptyType {};
+odef cons EmptyType EMPTY;
 
 struct ZeroType
 {

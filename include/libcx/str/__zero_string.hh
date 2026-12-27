@@ -102,7 +102,7 @@ inln comp fn _zs_copy_advance(
 template<usize... Ns>
 comp fn zs_create(char const (&... srcs)[Ns]) noexce -> CZeroString auto
 {
-    ZeroString<(1 + ... + Ns) - sizeof...(Ns)> res{};
+    ZeroString<(1 + ... + Ns) - size_of...(Ns)> res{};
     usize i = 0;
     ((_zs_copy_advance<Ns>(res, srcs, i)), ...);
     res[i] = '\0';
@@ -165,18 +165,62 @@ comp fn zs_create() noexce -> Zero_String
     return res;
 }
 
-// inln cons fn format_as(Zero_String const& z) noexce -> fmt::string_view
-// {
-//     return {z.buf, z.len};
-// }
+/**
+    Computes the compile-time suffix length of a zero string path.
+    @par
+    - `Z`: the source zero string.
+    @ret
+    - The number of characters from the fourth slash found from the end through
+      the terminator.
+    - `Z.len` if fewer than four slashes are present.
+**/
+template<ZeroString Z>
+comp fn _short_fpath_len() noexce -> usize
+{
+    cons auto& Src = Z.buf;
+    cons usize N = Z.len;
+    usize count = 0;
+    for (usize i = N - 1; i > 0; i--) {
+        if (Src[i] == '/') {
+            count++;
+            if (count == 4) {
+                return N - i;
+            }
+        }
+    }
+    return N;
+}
+
+/**
+    Creates a zero string containing a shortened path suffix.
+    @par
+    - `Z`: the source path.
+    - `M`: the result size including the terminator.
+    @ret
+    - A zero string containing the selected path suffix.
+    @inf
+    - The suffix begins at the fourth slash from the end when that slash exists.
+    - Otherwise the full source string is retained.
+**/
+template<ZeroString Z, usize M = _short_fpath_len<Z>()>
+comp fn zs_short_fpath() noexce -> ZeroString<M> with (M <= Z.len)
+{
+    ZeroString<M> res{};
+    usize i = 0;
+    for (usize j = Z.len - M; j < Z.len - 1; j++) {
+        res[i++] = Z[j];
+    }
+    res[i] = '\0';
+    return res;
+}
 
 CX_BASIC_TYPE_ASSERT(ZeroString<8>);
 CX_TRIVIAL_TYPE_ASSERT(ZeroString<16>);
-static_assert(sizeof(ZeroString<32>) == 32);
-static_assert(sizeof(ZeroString{"Heisenberg"}) == 11);
-static_assert(sizeof(zs_create("Heisenberg")) == 11);
-static_assert(sizeof(zs_create<ZeroString{"Heisenberg"}>()) == 11);
-// static_assert(cx::CStringLike<cx::str::ZeroString<16>>);
+static_assert(size_of(ZeroString<32>) == 32);
+static_assert(size_of(ZeroString{"Heisenberg"}) == 11);
+static_assert(size_of(zs_create("Heisenberg")) == 11);
+static_assert(size_of(zs_create<ZeroString{"Heisenberg"}>()) == 11);
+
 #ifdef CX_TEST_ZERO_STRING
 fn test_zero_string->void()
 {
