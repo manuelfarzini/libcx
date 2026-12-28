@@ -286,7 +286,7 @@
   using CX_DISTINCT(GroupID, u64);
   ```
 
-### Enum e `BitSet`
+### Enum e `bit_set`
 
 - Per un insieme di valori enumerati usiamo `enum` nativi non scoped con tipo sottostante esplicito.
   I valori sono enumeratori, non costanti definite su un alias intero o su un `Distinct`. Riservare
@@ -296,14 +296,14 @@
   l'assenza. Se lo zero è un valore effettivo, come `AllocMode_Alloc`, non aggiungere un enumeratore
   per l'assenza.
 
-- `BitSet<E, U>` rappresenta un insieme di valori dell'enum `E` in un intero unsigned `U` (`u32`
+- `bit_set<E, U>` rappresenta un insieme di valori dell'enum `E` in un intero unsigned `U` (`u32`
   di default). Gli enumeratori sono indici a partire da zero, non maschere. L'indice zero occupa
   il bit meno significativo. Un indice fuori dallo storage è assente e non modifica il set.
 
   ```
-  BitSet<AllocMode> modes = none;
+  bit_set<AllocMode> modes = none;
   insert(modes, AllocMode_Alloc);
-  modes = modes | bit_set(AllocMode_Free, AllocMode_Resize);
+  modes = modes | bit_set_of(AllocMode_Free, AllocMode_Resize);
   remove(modes, AllocMode_Free);
   cx_assert(contains(modes, AllocMode_Alloc));
   ```
@@ -326,6 +326,12 @@
 - I moduli sono minuscoli e singolari: `mem`, `trait`, `concept`, ecc.
 
 - Gli enumeratori sono prefissati con il nome del loro tipo: `AllocMode_Alloc`, `Color_Red`.
+
+- Le factory non allocanti usano normalmente il nome minuscolo del tipo. Quando non è possibile,
+  preferire il suffisso `_of` se gli argomenti descrivono direttamente il valore, come in
+  `bit_set_of(AllocMode_Alloc, AllocMode_Free)`. Preferire `_from` quando il valore è ricavato
+  da una sorgente esistente. Usare altri nomi quando esprimono meglio la semantica.
+  `cx_make` è invece il builtin per le operazioni che allocano storage tramite allocator.
 
 - Le normali costanti di modulo sono in uppercase, e.g. `DEF_ALIGN`.
 
@@ -1002,7 +1008,7 @@
 
   ```
   AllocError err = none;
-  BitSet<AllocMode> modes = none;
+  bit_set<AllocMode> modes = none;
   ```
 
   Per verificare la presenza o meno di un errore utilizziamo `if (err)` o `if (!err)`, non `err == none`,
@@ -1254,7 +1260,7 @@
   Evitare doppi passaggi di inizializzazione inutili.
 
 - Una chiamata all'allocator richiede una singola operazione `AllocMode`. Per `AllocMode_QueryFeatures`
-  l'allocator scrive le modalità supportate nel `BitSet<AllocMode>` puntato da `old_ptr`.
+  l'allocator scrive le modalità supportate nel `bit_set<AllocMode>` puntato da `old_ptr`.
 
 - Tutte le operazioni fornite dagli allocatori, salvo eccezioni necessarie all'implementazione di altre
   operazioni, lavorano sempre con allineamento, con valore di default.

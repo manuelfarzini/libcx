@@ -19,13 +19,13 @@ enum AllocMode : u8
     AllocMode_ResizeNonZeroed,
 };
 
-static_assert(bit_set(AllocMode_ResizeNonZeroed).bits != 0);
+static_assert(bit_set_of(AllocMode_ResizeNonZeroed).bits != 0);
 
-odef cons auto HEAP_ALLOC_MODES = bit_set(
+odef cons auto HEAP_ALLOC_MODES = bit_set_of(
     AllocMode_Alloc, AllocMode_AllocNonZeroed, AllocMode_Free,
     AllocMode_Resize, AllocMode_ResizeNonZeroed, AllocMode_QueryFeatures
 );
-odef cons auto ARENA_ALLOC_MODES = bit_set(
+odef cons auto ARENA_ALLOC_MODES = bit_set_of(
     AllocMode_Alloc, AllocMode_AllocNonZeroed, AllocMode_FreeAll,
     AllocMode_Resize, AllocMode_ResizeNonZeroed, AllocMode_QueryFeatures
 );

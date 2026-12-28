@@ -20,7 +20,7 @@ namespace cx {
 template<typename E, typename U = u32>
     with (__is_enum(E) && __is_integral(U) && __is_unsigned(U) && !__is_same(U, bool) &&
           !__is_const(U) && !__is_volatile(U) && __has_unique_object_representations(U))
-struct BitSet
+struct bit_set
 {
     U bits;
 };
@@ -37,47 +37,47 @@ cons fn _bit_set_mask(E elem) noexce -> U
 }
 
 template<typename E, typename U>
-cons fn insert(BitSet<E, U>& set, E elem) noexce -> void
+cons fn insert(bit_set<E, U>& set, E elem) noexce -> void
 {
     set.bits |= _bit_set_mask<U>(elem);
 }
 
 template<typename E, typename U>
-cons fn remove(BitSet<E, U>& set, E elem) noexce -> void
+cons fn remove(bit_set<E, U>& set, E elem) noexce -> void
 {
     set.bits &= ~_bit_set_mask<U>(elem);
 }
 
 template<typename E, typename U>
-cons fn contains(BitSet<E, U> set, E elem) noexce -> b32
+cons fn contains(bit_set<E, U> set, E elem) noexce -> b32
 {
     return (set.bits & _bit_set_mask<U>(elem)) != 0;
 }
 
 /** Builds a set from one or more indices of the same enum. **/
 template<typename E, typename U = u32, typename... Es>
-cons fn bit_set(E first, Es... rest) noexce -> BitSet<E, U> with ((__is_same(E, Es) && ...))
+cons fn bit_set_of(E first, Es... rest) noexce -> bit_set<E, U> with ((__is_same(E, Es) && ...))
 {
-    BitSet<E, U> set = none;
+    bit_set<E, U> set = none;
     insert(set, first);
     (insert(set, rest), ...);
     return set;
 }
 
 template<typename E, typename U>
-cons fn operator|(BitSet<E, U> a, BitSet<E, U> b) noexce -> BitSet<E, U>
+cons fn operator|(bit_set<E, U> a, bit_set<E, U> b) noexce -> bit_set<E, U>
 {
     return {U(a.bits | b.bits)};
 }
 
 template<typename E, typename U>
-cons fn operator&(BitSet<E, U> a, BitSet<E, U> b) noexce -> BitSet<E, U>
+cons fn operator&(bit_set<E, U> a, bit_set<E, U> b) noexce -> bit_set<E, U>
 {
     return {U(a.bits & b.bits)};
 }
 
 template<typename E, typename U>
-cons fn operator-(BitSet<E, U> a, BitSet<E, U> b) noexce -> BitSet<E, U>
+cons fn operator-(bit_set<E, U> a, bit_set<E, U> b) noexce -> bit_set<E, U>
 {
     return {U(a.bits & ~b.bits)};
 }

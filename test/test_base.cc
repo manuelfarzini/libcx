@@ -301,26 +301,26 @@ CX_TEST_DEFINE(base_foundation)
 }
 
 template<typename E, typename U>
-concept TestBitSet = requires { typename BitSet<E, U>; };
+concept TestBitSet = requires { typename bit_set<E, U>; };
 
 template<typename E>
-concept TestModeIndex = requires (BitSet<AllocMode>& set, E e) { insert(set, e); };
+concept TestModeIndex = requires (bit_set<AllocMode>& set, E e) { insert(set, e); };
 
 CX_TEST_DEFINE(base_bit_set)
 {
     static_assert(TestBitSet<AllocMode, u8> && !TestBitSet<AllocMode, s32>);
     static_assert(!TestBitSet<u8, u8> && !TestBitSet<AllocMode, bool>);
     static_assert(TestModeIndex<AllocMode> && !TestModeIndex<AllocError> && !TestModeIndex<u8>);
-    static_assert(PassiveType<BitSet<AllocMode>>);
-    static_assert(size_of(BitSet<AllocMode, u8>) == 1);
-    static_assert(AllocMode_Alloc == 0 && bit_set(AllocMode_Alloc).bits == 1);
-    static_assert(bit_set<AllocMode, u8>(AllocMode_ResizeNonZeroed).bits == 0x80);
-    cons auto a = bit_set(AllocMode_Alloc, AllocMode_Free);
-    cons auto b = bit_set(AllocMode_Resize, AllocMode_Free);
+    static_assert(PassiveType<bit_set<AllocMode>>);
+    static_assert(size_of(bit_set<AllocMode, u8>) == 1);
+    static_assert(AllocMode_Alloc == 0 && bit_set_of(AllocMode_Alloc).bits == 1);
+    static_assert(bit_set_of<AllocMode, u8>(AllocMode_ResizeNonZeroed).bits == 0x80);
+    cons auto a = bit_set_of(AllocMode_Alloc, AllocMode_Free);
+    cons auto b = bit_set_of(AllocMode_Resize, AllocMode_Free);
     static_assert((a | b).bits == 11 && (a & b).bits == 2 && (a - b).bits == 1);
     static_assert(contains(a, AllocMode_Alloc) && !contains(a, AllocMode_Resize));
 
-    BitSet<AllocMode, u8> modes = none;
+    bit_set<AllocMode, u8> modes = none;
     cx_assert_hard(!modes.bits && !contains(modes, AllocMode_Alloc));
     for (ssize i = 0; i < 8; i += 1) {
         insert(modes, AllocMode(i));
@@ -341,10 +341,10 @@ CX_TEST_DEFINE(base_bit_set)
         Index_First,
         Index_Second,
     };
-    static_assert(bit_set<Index, u32>(Index(31)).bits == 0x80000000u);
-    static_assert(bit_set<Index, u64>(Index(63)).bits == 0x8000000000000000ull);
-    static_assert(!bit_set<Index, u64>(Index(-1), Index(64), Index(MAX_SSIZE)).bits);
-    auto wide = bit_set<Index, u64>(Index_First, Index_Second);
+    static_assert(bit_set_of<Index, u32>(Index(31)).bits == 0x80000000u);
+    static_assert(bit_set_of<Index, u64>(Index(63)).bits == 0x8000000000000000ull);
+    static_assert(!bit_set_of<Index, u64>(Index(-1), Index(64), Index(MAX_SSIZE)).bits);
+    auto wide = bit_set_of<Index, u64>(Index_First, Index_Second);
     for (ssize i = -1; i <= 64; i += 1) {
         insert(wide, Index(i));
         cx_assert_hard(contains(wide, Index(i)) == (i >= 0 && i < 64));
@@ -506,9 +506,9 @@ fn _test_allocator_proc(
     auto& state = *cast(TestAllocator*, data);
     if (mode == AllocMode_QueryFeatures && state.emulate_resize) {
         cx_assert_hard(!size && !align && ptr && !old_size);
-        auto& features = *cast(BitSet<AllocMode>*, ptr);
+        auto& features = *cast(bit_set<AllocMode>*, ptr);
         cx_assert_hard(!features.bits);
-        features = bit_set(AllocMode_Alloc, AllocMode_AllocNonZeroed, AllocMode_QueryFeatures);
+        features = bit_set_of(AllocMode_Alloc, AllocMode_AllocNonZeroed, AllocMode_QueryFeatures);
         if (!state.omit_free) {
             insert(features, AllocMode_Free);
         }
@@ -543,7 +543,7 @@ fn _test_allocator_proc(
 CX_TEST_DEFINE(base_allocator_features)
 {
     auto [heap, heap_err] = mem_query_features(heap_allocator());
-    static_assert(is_same<declt(heap), BitSet<AllocMode>>);
+    static_assert(is_same<declt(heap), bit_set<AllocMode>>);
     cx_assert_hard(!heap_err && contains(heap, AllocMode_Alloc) && contains(heap, AllocMode_Free));
     cx_assert_hard(contains(heap, AllocMode_Resize) && contains(heap, AllocMode_QueryFeatures));
     cx_assert_hard(contains(heap, AllocMode_AllocNonZeroed));
@@ -556,7 +556,7 @@ CX_TEST_DEFINE(base_allocator_features)
     insert(heap, AllocMode_FreeAll);
     cx_assert_hard(temp.bits == heap.bits);
     auto [panic, panic_err] = mem_query_features(panic_allocator());
-    cx_assert_hard(!panic_err && panic.bits == bit_set(AllocMode_QueryFeatures).bits);
+    cx_assert_hard(!panic_err && panic.bits == bit_set_of(AllocMode_QueryFeatures).bits);
     auto [empty, nil_err] = mem_query_features(nil_allocator());
     cx_assert_hard(nil_err == AllocError_ModeNotImplemented && !empty.bits);
     auto [missing, err] = mem_alloc_non_zeroed(nil_allocator(), 1);

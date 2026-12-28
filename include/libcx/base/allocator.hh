@@ -42,7 +42,7 @@ struct AllocQueryInfo
     - Alloc and Resize return exactly `size` exposed bytes on success.
     - Resize preserves the first `min(old_size, size)` bytes and preserves the old block on error.
     - The zeroing modes zero new bytes. Free receives zero for `old_size` on unsized release.
-    - QueryFeatures and QueryInfo write a `BitSet<AllocMode>` or `AllocQueryInfo` through `old_ptr`.
+    - QueryFeatures and QueryInfo write a `bit_set<AllocMode>` or `AllocQueryInfo` through `old_ptr`.
 **/
 using AllocProc = proc (*)(
     mutaptr    data,
@@ -147,9 +147,9 @@ fn mem_free_all(Allocator alc, SourceLoc loc = source_location()) noexce -> Allo
 /** Queries the modes advertised by `alc`. **/
 fn mem_query_features(
     Allocator alc, SourceLoc loc = source_location()
-) noexce -> Res<BitSet<AllocMode>, AllocError> {
+) noexce -> Res<bit_set<AllocMode>, AllocError> {
     cx_assert(alc.call);
-    BitSet<AllocMode> modes = none;
+    bit_set<AllocMode> modes = none;
     auto [bytes, err] = alc.call(alc.data, AllocMode_QueryFeatures, 0, 0, &modes, 0, loc);
     return {modes, err};
 }
@@ -375,7 +375,7 @@ fn _heap_allocator_proc(
         case AllocMode_ResizeNonZeroed:
             return _heap_resize_aligned(ptr, old_size, size, align, mode == AllocMode_Resize);
         case AllocMode_QueryFeatures:
-            *cast(BitSet<AllocMode>*, ptr) = HEAP_ALLOC_MODES;
+            *cast(bit_set<AllocMode>*, ptr) = HEAP_ALLOC_MODES;
             return {{}, none};
         default:
             return {{}, AllocError_ModeNotImplemented};
@@ -425,7 +425,7 @@ fn _panic_allocator_proc(
 ) noexce -> Res<Slice<u8>, AllocError> {
     switch (mode) {
         case AllocMode_QueryFeatures:
-            *cast(BitSet<AllocMode>*, ptr) = bit_set(AllocMode_QueryFeatures);
+            *cast(bit_set<AllocMode>*, ptr) = bit_set_of(AllocMode_QueryFeatures);
             break;
         case AllocMode_Alloc:
         case AllocMode_AllocNonZeroed:
@@ -602,7 +602,7 @@ fn _default_temp_allocator_proc(
             cx_assert(arena.temp_count == 0);
             return {{}, _arena_reset(arena, loc)};
         case AllocMode_QueryFeatures:
-            *cast(BitSet<AllocMode>*, ptr) = ARENA_ALLOC_MODES;
+            *cast(bit_set<AllocMode>*, ptr) = ARENA_ALLOC_MODES;
             return {{}, none};
         default:
             return {{}, AllocError_ModeNotImplemented};
