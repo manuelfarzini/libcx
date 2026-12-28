@@ -91,6 +91,9 @@ template<ssize I, SomeTuple T>
 cons fn get(T&& tuple) noexce -> auto with (!is_ref<T> && I >= 0)
 {
     auto& value = get<I>(tuple);
+    static_assert(!is_array<NoRef<declt(value)>>,
+                  "get on a temporary tuple would decay the array to a dangling pointer; "
+                  "use structured bindings instead");
     return static_cast<NoRef<declt(value)>&&>(value);
 }
 

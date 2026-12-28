@@ -9,7 +9,7 @@ int stbsp_snprintf(char*, int, char const*, ...);
 
 namespace cx {
 
-enum Load
+enum Load : u8
 {
     Load_Parse,
     Load_Integer,
@@ -171,14 +171,14 @@ struct BenchAlloc
 
 intern fn count_alloc(
     mutaptr data, AllocMode mode, isize size, isize align,
-    mutaptr ptr, isize old_size, AllocFlag flags
+    mutaptr ptr, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& count = *cast(BenchAlloc*, data);
-    count.allocs += mode == AllocMode_Alloc;
-    count.resizes += mode == AllocMode_Resize;
+    count.allocs += mode == AllocMode_Alloc || mode == AllocMode_AllocNonZeroed;
+    count.resizes += mode == AllocMode_Resize || mode == AllocMode_ResizeNonZeroed;
     count.frees += mode == AllocMode_Free;
     auto a = heap_allocator();
-    return a.call(a.data, mode, size, align, ptr, old_size, flags);
+    return a.call(a.data, mode, size, align, ptr, old_size);
 }
 
 intern fn bench_allocated(cstring text) noexce -> u64
@@ -239,20 +239,21 @@ struct GrowthStats
 
 intern fn measure_growth(
     mutaptr data, AllocMode mode, isize size, isize align,
-    mutaptr ptr, isize old_size, AllocFlag flags
+    mutaptr ptr, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& stats = *cast(GrowthStats*, data);
     uptr old_addr = uptr(ptr);
     auto heap = heap_allocator();
-    auto [result, err] = heap.call(heap.data, mode, size, align, ptr, old_size, flags)
+    auto [result, err] = heap.call(heap.data, mode, size, align, ptr, old_size)
         or_return {result, err};
     if (mode == AllocMode_Free) {
         ++stats.frees;
-    } else {
-        stats.allocs += mode == AllocMode_Alloc;
-        stats.resizes += mode == AllocMode_Resize;
+    } else if (mode != AllocMode_QueryFeatures) {
+        b32 resizing = mode == AllocMode_Resize || mode == AllocMode_ResizeNonZeroed;
+        stats.allocs += mode == AllocMode_Alloc || mode == AllocMode_AllocNonZeroed;
+        stats.resizes += resizing;
         stats.cap = size;
-        isize moved = mode == AllocMode_Resize && old_addr != uptr(result) ? old_size : 0;
+        isize moved = resizing && old_addr != uptr(result) ? old_size : 0;
         stats.moved_bytes += moved;
         isize peak = size + moved;
         if (peak > stats.peak_bytes) {
@@ -266,7 +267,7 @@ intern fn bench_large_growth() noexce -> u64
 {
     auto heap = heap_allocator();
     cons isize size = 1573000;
-    auto [data, err] = mem_alloc(heap, size, align_of(u8), AllocFlag_None);
+    auto [data, err] = mem_alloc_non_zeroed(heap, size, align_of(u8));
     cx_assert_hard(!err, "Benchmark input allocation failed");
     ::memset(data, 'a', size);
     auto input = str8_from(data, size);

@@ -8,15 +8,27 @@
 
 namespace cx {
 
-template<usize bit>
-odef cons usize BIT = 1ull << bit;
-
-using ErrorCode = i32;
-odef cons ErrorCode Err_OpFail = 1;
-odef cons ErrorCode Err_NullPtr = 2;
-odef cons ErrorCode Err_InvalidArg = 3;
-odef cons ErrorCode AllocErr_Exhausted = 4;
-odef cons ErrorCode AllocErr_InvalidMode = 5;
+// The legacy modules share one error domain, including the I/O callbacks.
+enum ErrorCode : i32
+{
+    ErrorCode_None        = 0,
+    Err_OpFail            = 1,
+    Err_NullPtr           = 2,
+    Err_InvalidArg        = 3,
+    AllocErr_Exhausted    = 4,
+    AllocErr_InvalidMode  = 5,
+    IoErr_Unsupported     = 6,
+    IoErr_NotFound        = 7,
+    IoErr_AlreadyExists   = 8,
+    IoErr_Permission      = 9,
+    IoErr_WouldBlock      = 10,
+    IoErr_NoSpace         = 11,
+    IoErr_InvalidHandle   = 12,
+    IoErr_BrokenPipe      = 13,
+    IoErr_Interrupted     = 14,
+    IoErr_EndOfStream     = 15,
+    IoErr_NoProgress      = 16,
+};
 
 }       // namespace cx
 

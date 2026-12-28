@@ -232,16 +232,16 @@ struct FmtAllocation
 
 intern fn tracking_allocator(
     mutaptr data, AllocMode mode, isize size, isize align,
-    mutaptr ptr, isize old_size, AllocFlag flags
+    mutaptr ptr, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& a = *cast(FmtAllocation*, data);
-    if (mode == AllocMode_Alloc) {
+    if (mode == AllocMode_AllocNonZeroed) {
         ++a.allocations;
-        a.matched &= old_size == 0 && ptr == null && align == 1 && flags == AllocFlag_None;
+        a.matched &= old_size == 0 && ptr == null && align == 1;
         if (a.fail_alloc) {
             return {null, AllocErr_Exhausted};
         }
-    } else if (mode == AllocMode_Resize) {
+    } else if (mode == AllocMode_ResizeNonZeroed) {
         if (a.resizes < isize(sizeof(a.requests) / sizeof(a.requests[0]))) {
             a.requests[a.resizes] = size;
         }
@@ -269,8 +269,8 @@ intern fn tracking_allocator(
             return {null, Err_InvalidArg};
         }
     }
-    auto [result, err] = a.backing.call(a.backing.data, mode, size, align, ptr, old_size, flags);
-    if (!err && (mode == AllocMode_Alloc || mode == AllocMode_Resize)) {
+    auto [result, err] = a.backing.call(a.backing.data, mode, size, align, ptr, old_size);
+    if (!err && (mode == AllocMode_AllocNonZeroed || mode == AllocMode_ResizeNonZeroed)) {
         a.extent = size;
         a.ptr = result;
     }
@@ -460,7 +460,10 @@ intern fn sink_write(mutaptr data, readptr bytes, isize n) noexce -> Res<isize, 
         mem_move(sink.bytes + sink.len, bytes, n);
     }
     sink.len += n;
-    return {n, sink.calls == sink.error_call ? IoErr_WouldBlock : none};
+    if (sink.calls == sink.error_call) {
+        return {n, IoErr_WouldBlock};
+    }
+    return {n, none};
 }
 
 intern fn fmt_io(

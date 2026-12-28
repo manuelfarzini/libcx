@@ -50,7 +50,10 @@ fn _file_reader_pull(mutaptr data, mutaptr dst, isize size) noexce -> Res<isize,
     auto& stream = *cast(FileReader*, data);
     auto [n, err] = read(stream.io, stream.file, dst, size)
         or_return {isize(n), err};
-    return {isize(n), n == 0 ? IoErr_EndOfStream : none};
+    if (n == 0) {
+        return {0, IoErr_EndOfStream};
+    }
+    return {isize(n), none};
 }
 
 fn _file_writer_push(mutaptr data, readptr src, isize size) noexce -> Res<isize, ErrorCode>

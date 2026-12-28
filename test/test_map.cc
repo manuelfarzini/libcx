@@ -201,7 +201,11 @@ CX_TEST_DEFINE(map_entries)
     cx_assert_hard(!get<3>(entry(arrays, 7)));
     cx_assert_hard(!get<1>(insert(arrays, 7, bytes)));
     auto [id, copy] = remove(arrays, 7);
+    static_assert(SameAs<declt(copy), u8[4]>);
     cx_assert_hard(id == 7 && mem_equal(copy, bytes, 4));
+    auto missing_array = remove(arrays, 7);
+    static_assert(SameAs<declt(get<1>(missing_array)), u8 (&)[4]>);
+    cx_assert_hard(!get<1>(missing_array)[0]);
     cx_assert_hard(!cx_delete(arrays));
 
     // Both arguments refer to the entry displaced by this insertion.
@@ -234,6 +238,39 @@ CX_TEST_DEFINE(map_entries)
     }
     cx_assert_hard(sum == 36 && *get(view, string_from_ptr("a\0b", 3)) == 12);
     cx_assert_hard(!cx_delete(counts));
+}
+
+CX_TEST_DEFINE(map_entry_init)
+{
+    sloc u32 serial;
+    serial = 0;
+    struct Value
+    {
+        u32 const  id = ++serial;
+        u32        count;
+    };
+    Map<Probe, Value[2]> m{};
+    Value pair[]{{11, 1}, {22, 2}};
+    cx_assert_hard(!get<1>(insert(m, {8, 0}, pair)));
+    cx_assert_hard(get<1>(upsert(m, {9, 1}, pair)) && !serial);
+
+    // Displace the pair at slot one. Only the new array runs its initializers.
+    auto [key, val, added, err] = entry(m, {16, 2});
+    cx_assert_hard(!err && added && val == get(m, *key));
+    cx_assert_hard((*val)[0].id == 1 && (*val)[1].id == 2 && !(*val)[1].count);
+    cx_assert_hard((*get(m, {9, 1}))[1].count == 2);
+    (*val)[1].count = 7;
+    cx_assert_hard(get<1>(entry(m, *key)) == val && serial == 2 && (*val)[1].count == 7);
+
+    for (u32 i = 3; i < 6; i += 1) {
+        cx_assert_hard(!get<1>(insert(m, {8 + i, i}, pair)));
+    }
+    // Growth consumes the old scratch before releasing that allocation.
+    auto [fresh, next, inserted, grow_err] = entry(m, {8, 6});
+    cx_assert_hard(!grow_err && inserted && cap(m) == 16 && next == get(m, *fresh));
+    cx_assert_hard(serial == 4 && (*next)[0].id == 3 && (*next)[1].id == 4);
+    cx_assert_hard(!(*next)[1].count && (*get(m, {16, 2}))[1].count == 7);
+    cx_assert_hard(!cx_delete(m));
 }
 
 CX_TEST_DEFINE(map_tombstones)
@@ -387,7 +424,7 @@ fn _test_map_allocator(
     if (a.reject_alloc) {
         return {{}, AllocError_Exhausted};
     }
-    auto [bytes, err] = mem_alloc_bytes(heap_allocator(), size, align, AllocFlag_None, loc);
+    auto [bytes, err] = mem_alloc_bytes_non_zeroed(heap_allocator(), size, align, loc);
     cx_assert_hard(!err);
     a.allocated += size;
     mem_set(bytes.buf, mode == AllocMode_Alloc ? 0 : 0xCC, size);
@@ -406,7 +443,7 @@ CX_TEST_DEFINE(map_allocator)
     cx_assert_hard(reserve(m, ssize(1) << 59) == AllocError_Exhausted);
     cx_assert_hard(!state.calls && !cx_delete(m));
 
-    auto [reserved, reserve_err] = cx_make<M>(9, alc, AllocFlag_None);
+    auto [reserved, reserve_err] = cx_make_non_zeroed<M>(9, alc);
     cx_assert_hard(!reserve_err && cap(reserved) == 16 && !len(reserved));
     cx_assert_hard(!get<1>(insert(reserved, 1, 42)) && *get(reserved, 1) == 42);
     cx_assert_hard(!cx_delete(reserved) && state.allocated == state.released);
@@ -437,7 +474,7 @@ CX_TEST_DEFINE(map_allocator)
     state.reject_free = null;
     cx_assert_hard(!get<1>(insert(m, 6, *ptr)));
     cx_assert_hard(cap(m) == 16 && *get(m, 6) == 100);
-    cx_assert_hard(!reserve(m, 129, AllocFlag_None) && cap(m) == 256);
+    cx_assert_hard(!reserve_non_zeroed(m, 129) && cap(m) == 256);
     state.reject_alloc = true;
     cx_assert_hard(get<1>(shrink(m)) == AllocError_Exhausted && cap(m) == 256);
     state.reject_alloc = false;
@@ -519,6 +556,7 @@ int main()
 {
     CX_TEST_CASE(map_hash);
     CX_TEST_CASE(map_entries);
+    CX_TEST_CASE(map_entry_init);
     CX_TEST_CASE(map_tombstones);
     CX_TEST_CASE(map_shift_wrap);
     CX_TEST_CASE(map_layout);

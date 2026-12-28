@@ -48,10 +48,15 @@ struct RawMap
     - Allocated storage has a power-of-two capacity of at least eight slots.
     @inf
     - An empty allocator handle selects the current allocator on first growth.
-    - Copies alias the storage. Release it once; keys and values have no implicit cleanup.
+    - A shallow copy shares the storage but has its own `data`, `len` and allocator handle.
+      Replacing a value is visible through all copies. A structural change (adding or
+      removing a key, clearing, resizing or releasing storage) invalidates all other
+      copies, even without reallocation. Use references to share a mutable map.
+    - Release the storage once. Keys and values have no implicit cleanup.
     - Borrowed key contents must stay accessible and unchanged while stored.
     - Inserting a new key can move entries even without growth. Reallocation invalidates
-      all pointers and iterators. Removal invalidates only the removed entry.
+      all pointers and iterators, as do clear and release. Removal invalidates only
+      the removed entry; an iterator at its slot can still be advanced.
     - With an arena that does not support individual release, old blocks live until reset.
 **/
 template<MapKey K, StorageType V>
@@ -419,69 +424,75 @@ fn _map_shift(
     usize distance = _map_probe_distance(h, pos, s.mask);
     s.hs[pos] = 0;
     usize ahead = 1;
+    usize src = (pos + 1) & s.mask;
+    MapHash current;
 
+    // Move only entries whose home precedes that of the carried pair. At pos
+    // their probe distance would be the current distance at src minus ahead.
     for (;;) {
-        usize src = (pos + ahead) & s.mask;
-        MapHash current = s.hs[src];
+        current = s.hs[src];
         if (current & MAP_TOMBSTONE_MASK) {
             s.hs[src] = 0;
             ahead += 1;
-            continue;
-        }
-
-        usize probed = _map_probe_distance(current, src, s.mask);
-        if (!current || probed < ahead) {
-            // The next entry can reach home without competing with the carried entry.
+        } else if (!current || _map_probe_distance(current, src, s.mask) <= distance + ahead) {
             _map_place(s, info, pos, h, key, val);
             if (result > s.mask) {
                 result = pos;
             }
-            while (current && probed) {
-                pos = (src - min2(probed, ahead)) & s.mask;
+            break;
+        } else {
+            _map_place(s, info, pos, current, _map_cell_index(s.ks, k, src),
+                       _map_cell_index(s.vs, v, src));
+            if (src == result) {
+                result = pos;
+            }
+            s.hs[src] = 0;
+            pos = (pos + 1) & s.mask;
+            distance += 1;
+        }
+        src = (src + 1) & s.mask;
+    }
+
+    // The remaining entries are already in Robin Hood order. Instead of carrying
+    // each through scratch, shift directly by the remaining gap (often zero).
+    // As in Odin, once an entry reaches home the final shift moves the rest of
+    // the cluster, including tombstones, until the next home or empty slot.
+    usize gap = ahead - 1;
+    b32 tail = false;
+    while (current) {
+        if (!tail && (current & MAP_TOMBSTONE_MASK)) {
+            s.hs[src] = 0;
+            gap += 1;
+        } else {
+            usize probed = _map_probe_distance(current, src, s.mask);
+            if (!probed) {
+                break;
+            }
+            if (probed <= gap) {
+                tail = true;
+                gap = probed;
+            }
+            if (gap) {
+                pos = (src - gap) & s.mask;
                 _map_place(s, info, pos, current, _map_cell_index(s.ks, k, src),
                            _map_cell_index(s.vs, v, src));
                 if (src == result) {
                     result = pos;
                 }
                 s.hs[src] = 0;
-                ahead = (src - pos) & s.mask;
-                src = (src + 1) & s.mask;
-                current = s.hs[src];
-                probed = _map_probe_distance(current, src, s.mask);
             }
-            return result;
         }
-
-        auto src_key = _map_cell_index(s.ks, k, src);
-        auto src_val = _map_cell_index(s.vs, v, src);
-        if (distance < probed - ahead) {
-            _map_place(s, info, pos, current, src_key, src_val);
-            if (src == result) {
-                result = pos;
-            }
-        } else {
-            _map_place(s, info, pos, h, key, val);
-            if (src == result) {
-                result = s.mask + 1;
-            } else if (result > s.mask) {
-                result = pos;
-            }
-            mem_copy_no_over(key, src_key, k.size_of_type);
-            mem_copy_no_over(val, src_val, v.size_of_type);
-            h = current;
-            distance = probed - ahead;
-        }
-        s.hs[src] = 0;
-        pos = (pos + 1) & s.mask;
-        distance += 1;
+        src = (src + 1) & s.mask;
+        current = s.hs[src];
     }
+    return result;
 }
 
-// Inline the swap loop with constant cell metadata on the typed path. Snapshot both
-// inputs before moving anything: either can refer to the entry about to be displaced.
+// The incoming pair is already in scratch slot zero. Inline the swap loop with
+// constant cell metadata on the typed path.
 cx_inline
 fn _map_displace(
-    MapStorage const& s, MapInfo const& info, usize pos, MapHash h, readptr ik, readptr iv
+    MapStorage const& s, MapInfo const& info, usize pos, MapHash h
 ) noexce -> usize {
     auto& k = *info.ks;
     auto& v = *info.vs;
@@ -491,8 +502,6 @@ fn _map_displace(
     auto val = s.sv;
     auto saved_key = _map_cell_index(s.sk, k, 1);
     auto saved_val = _map_cell_index(s.sv, v, 1);
-    mem_copy_no_over(key, ik, k.size_of_type);
-    mem_copy_no_over(val, iv, v.size_of_type);
     for (;;) {
         MapHash current = s.hs[pos];
         if (!current) {
@@ -541,7 +550,9 @@ fn _map_rehash_insert(
             return pos;
         }
         if (distance > _map_probe_distance(current, pos, s.mask)) {
-            return _map_displace(s, info, pos, h, key, val);
+            mem_copy_no_over(s.sk, key, info.ks->size_of_type);
+            mem_copy_no_over(s.sv, val, info.vs->size_of_type);
+            return _map_displace(s, info, pos, h);
         }
         pos = (pos + 1) & s.mask;
     }
@@ -562,7 +573,7 @@ fn _map_rebuild(
     RawMap&         m,
     MapInfo const&  info,
     usize           log2_cap,
-    AllocFlag       flags,
+    AllocMode       mode,
     SourceLoc       loc,
     readptr         key       =  null,
     readptr         val       =  null
@@ -577,13 +588,15 @@ fn _map_rebuild(
         return {0, AllocError_Exhausted};
     }
     Allocator alc = m.alc.call ? m.alc : current_allocator();
-    auto [ptr, err] = mem_alloc(alc, layout.size, layout.align, flags, loc) or_return {0, err};
+    auto [bytes, err] = _mem_alloc_bytes(alc, mode, layout.size, layout.align, loc)
+      or_return {0, err};
+    auto ptr = bytes.buf;
     cx_assert(is_aligned(ptr, layout.align));
     RawMap next{uptr(ptr) | log2_cap, m.len, alc};
     // One implicit-lifetime creation operation covers all regions: flat arrays when
     // packed, arrays of MapCell otherwise, plus the hashes and scratch space.
     auto s = _map_storage(_storage_as<u8>(ptr, layout.size), capacity, layout);
-    if (!(flags & AllocFlag_Zero)) {
+    if (mode == AllocMode_AllocNonZeroed) {
         mem_zero(s.hs, ssize(capacity) * size_of(MapHash));
     }
 
@@ -621,18 +634,9 @@ fn _map_rebuild(
     return {pos, none};
 }
 
-/**
-    Reserves at least `capacity` slots, rounded up to a power of two.
-    @ret
-    - `AllocError_InvalidArgument` for a negative capacity. Failure preserves the map.
-    @inf
-    - At 75% occupancy the next new key grows the table.
-    - Hashes are always initialized, even with `AllocFlag_None`.
-**/
 template<SomeMap M>
-fn reserve(
-    M& m, ssize capacity, AllocFlag flags = AllocFlag_Default, SourceLoc loc = source_location()
-) noexce -> AllocError with (!is_const<M>) {
+fn _map_reserve(M& m, ssize capacity, AllocMode mode, SourceLoc loc) noexce -> AllocError
+{
     cx_assert(_rep_ok(m));
     if (capacity < 0) {
         return AllocError_InvalidArgument;
@@ -641,7 +645,29 @@ fn reserve(
         return none;
     }
     usize log2_cap = max2(MAP_MIN_LOG2_CAPACITY, _map_ceil_log2(usize(capacity)));
-    return get<1>(_map_rebuild(m.raw, _map_info<M>, log2_cap, flags, loc));
+    return get<1>(_map_rebuild(m.raw, _map_info<M>, log2_cap, mode, loc));
+}
+
+/**
+    Reserves at least `capacity` slots, rounded up to a power of two.
+    @ret
+    - `AllocError_InvalidArgument` for a negative capacity. Failure preserves the map.
+    @inf
+    - At 75% occupancy the next new key grows the table.
+**/
+template<SomeMap M>
+fn reserve(
+    M& m, ssize capacity, SourceLoc loc = source_location()
+) noexce -> AllocError with (!is_const<M>) {
+    return _map_reserve(m, capacity, AllocMode_Alloc, loc);
+}
+
+/** Reserves slots without zeroing the payload. Hashes are always initialized. **/
+template<SomeMap M>
+fn reserve_non_zeroed(
+    M& m, ssize capacity, SourceLoc loc = source_location()
+) noexce -> AllocError with (!is_const<M>) {
+    return _map_reserve(m, capacity, AllocMode_AllocNonZeroed, loc);
 }
 
 /**
@@ -663,73 +689,93 @@ fn shrink(
     if (len(m) > _map_resize_threshold(ssize(1) << log2_cap)) {
         log2_cap += 1;
     }
-    auto err = get<1>(_map_rebuild(m.raw, _map_info<M>, log2_cap, AllocFlag_None, loc))
+    auto err = get<1>(_map_rebuild(m.raw, _map_info<M>, log2_cap, AllocMode_AllocNonZeroed, loc))
       or_return {false, err};
     return {true, none};
 }
 
 // Typed insertion
 
-template<SomeMap M>
-cx_inline
-fn _map_insert_new(
-    M&          m,
-    MapStorage  s,
-    usize       pos,
-    MapHash     h,
-    CKeyIn<M>&  key,
-    CValIn<M>&  val,
-    SourceLoc   loc
-) noexce -> Res<CKeyIn<M>*, ValIn<M>*, b32, AllocError> {
-    using K = KeyIn<M>;
-    using V = ValIn<M>;
-    if (len(m) >= _map_resize_threshold(cap(m))) {
-        usize log2_cap = max2(MAP_MIN_LOG2_CAPACITY, (m.raw.data & MAP_CAP_MASK) + 1);
-        auto [index, err] = _map_rebuild(
-            m.raw, _map_info<M>, log2_cap, AllocFlag_None, loc, &key, &val
-        ) or_return {null, null, false, err};
-        s = _map_storage(m);
-        pos = index;
-    } else {
-        if (!s.hs[pos]) {
-            _map_place(s, _map_info<M>, pos, h, &key, &val);
-        } else {
-            pos = _map_displace(s, _map_info<M>, pos, h, &key, &val);
+// Value-initialize one element at a time for native arrays. StorageType does not
+// require assignment (e.g. an aggregate can contain a const member).
+template<StorageType V>
+fn _map_init_value(V* dst) noexce -> void
+{
+    if constexpr (is_array<V>) {
+        for (auto& elem : *dst) {
+            _map_init_value(&elem);
         }
-        m.raw.len += 1;
+    } else if constexpr (__is_trivially_assignable(V&, V)) {
+        *dst = V{};
+    } else {
+        // The address comparison in mem_copy_no_over forces Clang to materialize
+        // the temporary on the stack. A direct memcpy can fold into initialization.
+        V const& value = V{};
+        ::memcpy(dst, &value, size_of(V));
     }
-    return {_map_cell_index(cast(MapCell<K> const*, s.ks), pos),
-            _map_cell_index(cast(MapCell<V>*, s.vs), pos), true, none};
 }
 
-template<SomeMap M>
+template<bool initialize, SomeMap M>
 fn _map_put(
     M& m, CKeyIn<M>& key, CValIn<M>* val, SourceLoc loc
 ) noexce -> Res<CKeyIn<M>*, ValIn<M>*, b32, AllocError> {
     cx_assert(_rep_ok(m));
     using K = KeyIn<M>;
     using V = ValIn<M>;
-    MapStorage s{};
-    MapHash h = 0;
-    usize pos = 0;
-    if (m.raw.data) {
-        s = _map_storage(m);
-        h = _map_hash(key, _map_seed(m.raw));
-        auto [index, found] = _map_probe<true>(s, h, key);
-        if (found) {
-            auto stored_key = _map_cell_index(cast(MapCell<K> const*, s.ks), index);
-            auto stored_val = _map_cell_index(cast(MapCell<V>*, s.vs), index);
-            if (val && val != stored_val) {
+    if (!m.raw.data) {
+        auto err = reserve_non_zeroed(m, 1, loc) or_return {null, null, false, err};
+    }
+    auto s = _map_storage(m);
+    auto h = _map_hash(key, _map_seed(m.raw));
+    auto [pos, found] = _map_probe<true>(s, h, key);
+    auto stored_key = _map_cell_index(cast(MapCell<K>*, s.ks), pos);
+    auto stored_val = _map_cell_index(cast(MapCell<V>*, s.vs), pos);
+    if (found) {
+        if constexpr (!initialize) {
+            if (val != stored_val) {
                 mem_copy_no_over(stored_val, val, 1);
             }
-            return {stored_key, stored_val, false, none};
         }
+        return {stored_key, stored_val, false, none};
+    }
+
+    b32 grow = len(m) >= _map_resize_threshold(ssize(s.mask + 1));
+    if (!grow && !s.hs[pos]) {
+        mem_copy_no_over(stored_key, &key, 1);
+        if constexpr (initialize) {
+            _map_init_value(stored_val);
+        } else {
+            mem_copy_no_over(stored_val, val, 1);
+        }
+        s.hs[pos] = h;
+        m.raw.len += 1;
+        return {stored_key, stored_val, true, none};
+    }
+
+    // Both displacement and growth can use scratch slot zero. Rebuild uses the
+    // new block's scratch for rehashing and consumes the inputs before release.
+    if constexpr (initialize) {
+        _map_init_value(cast(V*, s.sv));
+        val = cast(V*, s.sv);
+    }
+    if (grow) {
+        usize log2_cap = (m.raw.data & MAP_CAP_MASK) + 1;
+        auto [index, err] = _map_rebuild(
+            m.raw, _map_info<M>, log2_cap, AllocMode_AllocNonZeroed, loc, &key, val
+        ) or_return {null, null, false, err};
+        s = _map_storage(m);
         pos = index;
+    } else {
+        // Either input can refer to the entry about to be displaced.
+        mem_copy_no_over(cast(K*, s.sk), &key, 1);
+        if constexpr (!initialize) {
+            mem_copy_no_over(cast(V*, s.sv), val, 1);
+        }
+        pos = _map_displace(s, _map_info<M>, pos, h);
+        m.raw.len += 1;
     }
-    if (val) {
-        return _map_insert_new(m, s, pos, h, key, *val, loc);
-    }
-    return _map_insert_new(m, s, pos, h, key, V{}, loc);
+    return {_map_cell_index(cast(MapCell<K> const*, s.ks), pos),
+            _map_cell_index(cast(MapCell<V>*, s.vs), pos), true, none};
 }
 
 /**
@@ -744,7 +790,7 @@ fn insert(
     CValIn<M>&  val,
     SourceLoc   loc  =  source_location()
 ) noexce -> Res<ValIn<M>*, AllocError> with (!is_const<M>) {
-    auto [stored_key, stored_val, inserted, err] = _map_put(m, key, &val, loc);
+    auto [stored_key, stored_val, inserted, err] = _map_put<false>(m, key, &val, loc);
     return {stored_val, err};
 }
 
@@ -762,7 +808,7 @@ fn upsert(
     CValIn<M>&  val,
     SourceLoc   loc  =  source_location()
 ) noexce -> Res<KeyIn<M>, ValIn<M>*, b32> with (!is_const<M>) {
-    auto [stored_key, stored_val, inserted, err] = _map_put(m, key, &val, loc) or_return {};
+    auto [stored_key, stored_val, inserted, err] = _map_put<false>(m, key, &val, loc) or_return {};
     if (inserted) {
         return {{}, stored_val, false};
     }
@@ -779,7 +825,7 @@ template<SomeMap M>
 fn entry(
     M& m, CKeyIn<M>& key, SourceLoc loc = source_location()
 ) noexce -> Res<CKeyIn<M>*, ValIn<M>*, b32, AllocError> with (!is_const<M>) {
-    return _map_put(m, key, null, loc);
+    return _map_put<true>(m, key, null, loc);
 }
 
 // Iteration

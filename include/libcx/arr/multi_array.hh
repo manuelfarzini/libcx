@@ -71,7 +71,6 @@ inln fn _rep_ok(MultiArray<Ts...> const& arr, IndexSeq<I...>) noexce -> b32
     @arg
     - `cap`: the requested capacity per row.
     - `alc`: the allocator that owns the shared storage.
-    - `flags`: the allocation options.
     @ret
     - The array handle and `none` if allocation succeeds.
     - An empty array and `Err_InvalidArg` if `cap` is negative.
@@ -80,10 +79,8 @@ inln fn _rep_ok(MultiArray<Ts...> const& arr, IndexSeq<I...>) noexce -> b32
     - A zero capacity produces an empty array without allocating storage.
 **/
 template<PlainPassiveType... Ts>
-inln fn make_multi_array(
-    isize      cap,
-    Allocator  alc    = default_allocator(),
-    AllocFlag  flags  = AllocFlag_Zero
+inln fn _make_multi_array(
+    isize cap, Allocator alc, AllocMode mode
 ) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1) {
     if (cap < 0) {
         return {MultiArray<Ts...>{{}, 0, 0, alc}, Err_InvalidArg};
@@ -91,12 +88,26 @@ inln fn make_multi_array(
     if (cap == 0) {
         return {MultiArray<Ts...>{{}, 0, 0, alc}, none};
     }
-    auto [ptr, err] = multi_mem_alloc<Ts...>(alc, cap, flags)
+    auto [ptr, err] = _multi_mem_alloc<Ts...>(alc, cap, mode)
         or_return {MultiArray<Ts...>{{}, 0, 0, alc}, err};
     multi_init_uninit<Ts...>(ptr, cap, 0, cap);
     auto arr = MultiArray<Ts...>{multi_bind<Ts...>(ptr, cap), 0, cap, alc};
     cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
     return {arr, none};
+}
+
+template<PlainPassiveType... Ts>
+inln fn make_multi_array(
+    isize cap, Allocator alc = default_allocator()
+) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1) {
+    return _make_multi_array<Ts...>(cap, alc, AllocMode_Alloc);
+}
+
+template<PlainPassiveType... Ts>
+inln fn make_multi_array_non_zeroed(
+    isize cap, Allocator alc = default_allocator()
+) noexce -> Res<MultiArray<Ts...>, ErrorCode> with (sizeof...(Ts) > 1) {
+    return _make_multi_array<Ts...>(cap, alc, AllocMode_AllocNonZeroed);
 }
 
 template<typename... Ts>
@@ -108,13 +119,13 @@ odef cons isize _multi_growth_limit =
 
 template<PlainPassiveType... Ts>
 fn _make_multi_with_length(
-    TypeSeq<Ts...>, isize len, isize cap, Allocator a, AllocFlag flags
+    TypeSeq<Ts...>, isize len, isize cap, Allocator a, AllocMode mode
 ) noexce -> Res<MultiArray<Ts...>, ErrorCode> {
     MultiArray<Ts...> empty{{}, 0, 0, a};
     if (len < 0 || cap < len || cap > _multi_growth_limit<Ts...>) {
         return {empty, Err_InvalidArg};
     }
-    auto [arr, err] = make_multi_array<Ts...>(cap, a, flags)
+    auto [arr, err] = _make_multi_array<Ts...>(cap, a, mode)
         or_return {empty, err};
     arr.len = len;
     return {arr, none};
@@ -122,22 +133,29 @@ fn _make_multi_with_length(
 
 /** Allocates and sets the shape of an owned multi-array without running C++ initializers. **/
 template<SomeMultiArray Arr>
-fn cx_make(
-    isize      len,
-    isize      cap,
-    Allocator  a      = default_allocator(),
-    AllocFlag  flags  = AllocFlag_Default
-) noexce -> Res<Arr, ErrorCode> {
-    return _make_multi_with_length(typename Arr::Types{}, len, cap, a, flags);
+fn cx_make(isize len, isize cap, Allocator a = default_allocator()) noexce -> Res<Arr, ErrorCode>
+{
+    return _make_multi_with_length(typename Arr::Types{}, len, cap, a, AllocMode_Alloc);
 }
 
 template<SomeMultiArray Arr>
-inln fn cx_make(
-    isize      len    = 0,
-    Allocator  a      = default_allocator(),
-    AllocFlag  flags  = AllocFlag_Default
+inln fn cx_make(isize len = 0, Allocator a = default_allocator()) noexce -> Res<Arr, ErrorCode>
+{
+    return cx_make<Arr>(len, len, a);
+}
+
+template<SomeMultiArray Arr>
+fn cx_make_non_zeroed(
+    isize len, isize cap, Allocator a = default_allocator()
 ) noexce -> Res<Arr, ErrorCode> {
-    return cx_make<Arr>(len, len, a, flags);
+    return _make_multi_with_length(typename Arr::Types{}, len, cap, a, AllocMode_AllocNonZeroed);
+}
+
+template<SomeMultiArray Arr>
+fn cx_make_non_zeroed(
+    isize len = 0, Allocator a = default_allocator()
+) noexce -> Res<Arr, ErrorCode> {
+    return cx_make_non_zeroed<Arr>(len, len, a);
 }
 
 /**
@@ -163,8 +181,9 @@ fn reserve(MultiArray<Ts...>& arr, isize new_cap) noexce -> ErrorCode
     new_cap = _array_grown_capacity(arr.cap, new_cap,
                                     _multi_growth_limit<Ts...>, _multi_row_stride<Ts...>);
     Allocator a = arr.alc.call != null ? arr.alc : default_allocator();
-    auto [ptr, err] = multi_mem_resize<Ts...>(a, get<0>(arr.ptrs), arr.cap, new_cap, arr.len)
-        or_return err;
+    auto [ptr, err] = multi_mem_resize_non_zeroed<Ts...>(
+        a, get<0>(arr.ptrs), arr.cap, new_cap, arr.len
+    ) or_return err;
     multi_init_uninit<Ts...>(ptr, new_cap, 0, new_cap);
     arr.ptrs = multi_bind<Ts...>(ptr, new_cap);
     arr.cap = new_cap;
@@ -178,22 +197,16 @@ fn reserve(MultiArray<Ts...>& arr, isize new_cap) noexce -> ErrorCode
     @arg
     - `arr`: the multi-array to resize.
     - `new_len`: the requested logical length.
-    - `flags`: whether newly exposed elements are zeroed.
     @ret
     - `none` if the length is changed.
     - `Err_InvalidArg` if `new_len` is negative.
     - The allocator error if storage growth fails.
     - The error returned by `mem_zero` if zeroing fails.
     @inf
-    - `AllocFlag_None` leaves newly exposed element bytes unchanged.
     - Zero bytes do not necessarily represent a valid value of each element type.
 **/
 template<PlainPassiveType... Ts>
-fn resize(
-    MultiArray<Ts...>& arr,
-    isize              new_len,
-    AllocFlag          flags  = AllocFlag_Zero
-) noexce -> ErrorCode
+fn resize(MultiArray<Ts...>& arr, isize new_len) noexce -> ErrorCode
 {
     if (new_len < 0) {
         return Err_InvalidArg;
@@ -201,12 +214,23 @@ fn resize(
     auto err = reserve(arr, new_len)
         or_return err;
     if (new_len > arr.len) {
-        if (flags & AllocFlag_Zero) {
-            err = multi_init_zero<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len)
-                or_return err;
-        } else {
-            multi_init_uninit<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len);
-        }
+        err = multi_init_zero<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len)
+          or_return err;
+    }
+    arr.len = new_len;
+    cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
+    return none;
+}
+
+template<PlainPassiveType... Ts>
+fn resize_non_zeroed(MultiArray<Ts...>& arr, isize new_len) noexce -> ErrorCode
+{
+    if (new_len < 0) {
+        return Err_InvalidArg;
+    }
+    auto err = reserve(arr, new_len) or_return err;
+    if (new_len > arr.len) {
+        multi_init_uninit<Ts...>(get<0>(arr.ptrs), arr.cap, arr.len, new_len - arr.len);
     }
     arr.len = new_len;
     cx_assert(_rep_ok(arr, index_seq<sizeof...(Ts)>{}));
@@ -236,8 +260,9 @@ fn shrink(MultiArray<Ts...>& arr) noexce -> ErrorCode
         arr.cap = 0;
         return none;
     }
-    auto [ptr, err] = multi_mem_resize<Ts...>(arr.alc, get<0>(arr.ptrs), arr.cap, arr.len, arr.len)
-        or_return err;
+    auto [ptr, err] = multi_mem_resize_non_zeroed<Ts...>(
+        arr.alc, get<0>(arr.ptrs), arr.cap, arr.len, arr.len
+    ) or_return err;
     multi_init_uninit<Ts...>(ptr, arr.len, 0, arr.len);
     arr.ptrs = multi_bind<Ts...>(ptr, arr.len);
     arr.cap = arr.len;

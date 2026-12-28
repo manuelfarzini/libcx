@@ -6,16 +6,18 @@
 #include "libcx/conf/hal.hh"
 #include "libcx/conf/macro.hh"
 #include "libcx/conf/prelude.hh"
+#include "libcx/base/bit_set.hh"
 #include "libcx/uti/tuple.hh"
 
 namespace cx {
 inline namespace mem {
 
-using VmProtect = u32;
-odef cons VmProtect VmProtect_None    = 0;
-odef cons VmProtect VmProtect_Read    = BIT<0>;
-odef cons VmProtect VmProtect_Write   = BIT<1>;
-odef cons VmProtect VmProtect_Execute = BIT<2>;
+enum VmProtect : u8
+{
+    VmProtect_Read,
+    VmProtect_Write,
+    VmProtect_Execute,
+};
 
 fn vm_page_size() noexce -> isize
 {
@@ -52,35 +54,41 @@ fn vm_reserve(isize size) noexce -> Res<mutaptr, ErrorCode>
     Changes the access to committed pages without discarding contents.
     @req
     - `ptr` and positive `size` [B] describe whole committed pages in one reservation.
-    - `flags` is a combination of `VmProtect` bits. Write access may also permit reading.
+    @inf
+    - An empty set denies access. Write access may also permit reading.
 **/
-fn vm_protect(mutaptr ptr, isize size, VmProtect flags) noexce -> ErrorCode
+fn vm_protect(mutaptr ptr, isize size, BitSet<VmProtect> flags) noexce -> ErrorCode
 {
 #if CX_SYSTEM_WIN
     DWORD prot = PAGE_NOACCESS;
-    if (flags & VmProtect_Execute) {
-        prot = flags & VmProtect_Write ? PAGE_EXECUTE_READWRITE
-            : flags & VmProtect_Read ? PAGE_EXECUTE_READ : PAGE_EXECUTE;
-    } else if (flags & VmProtect_Write) {
+    if (contains(flags, VmProtect_Execute)) {
+        prot = contains(flags, VmProtect_Write) ? PAGE_EXECUTE_READWRITE :
+               contains(flags, VmProtect_Read) ? PAGE_EXECUTE_READ : PAGE_EXECUTE;
+    } else if (contains(flags, VmProtect_Write)) {
         prot = PAGE_READWRITE;
-    } else if (flags & VmProtect_Read) {
+    } else if (contains(flags, VmProtect_Read)) {
         prot = PAGE_READONLY;
     }
     DWORD old;
-    return ::VirtualProtect(ptr, usize(size), prot, &old) ? none : Err_OpFail;
+    if (!::VirtualProtect(ptr, usize(size), prot, &old)) {
+        return Err_OpFail;
+    }
 #else
     int prot = PROT_NONE;
-    if (flags & VmProtect_Read) {
+    if (contains(flags, VmProtect_Read)) {
         prot |= PROT_READ;
     }
-    if (flags & VmProtect_Write) {
+    if (contains(flags, VmProtect_Write)) {
         prot |= PROT_WRITE;
     }
-    if (flags & VmProtect_Execute) {
+    if (contains(flags, VmProtect_Execute)) {
         prot |= PROT_EXEC;
     }
-    return ::mprotect(ptr, usize(size), prot) == 0 ? none : Err_OpFail;
+    if (::mprotect(ptr, usize(size), prot) != 0) {
+        return Err_OpFail;
+    }
 #endif
+    return none;
 }
 
 /**
@@ -91,8 +99,10 @@ fn vm_protect(mutaptr ptr, isize size, VmProtect flags) noexce -> ErrorCode
 fn vm_commit(mutaptr ptr, isize size) noexce -> ErrorCode
 {
 #if CX_SYSTEM_WIN
-    return ::VirtualAlloc(ptr, usize(size), MEM_COMMIT, PAGE_READWRITE) != null
-        ? none : AllocErr_Exhausted;
+    if (!::VirtualAlloc(ptr, usize(size), MEM_COMMIT, PAGE_READWRITE)) {
+        return AllocErr_Exhausted;
+    }
+    return none;
 #else
     if (::mprotect(ptr, usize(size), PROT_READ | PROT_WRITE) == 0) {
         return none;
@@ -109,13 +119,18 @@ fn vm_commit(mutaptr ptr, isize size) noexce -> ErrorCode
 fn vm_decommit(mutaptr ptr, isize size) noexce -> ErrorCode
 {
 #if CX_SYSTEM_WIN
-    return ::VirtualFree(ptr, usize(size), MEM_DECOMMIT) ? none : Err_OpFail;
+    if (!::VirtualFree(ptr, usize(size), MEM_DECOMMIT)) {
+        return Err_OpFail;
+    }
 #else
     // Replace only pages in the reservation. Unlike MADV_FREE this guarantees fresh zeroes.
     auto result = ::mmap(ptr, usize(size), PROT_NONE,
                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-    return result != MAP_FAILED ? none : Err_OpFail;
+    if (result == MAP_FAILED) {
+        return Err_OpFail;
+    }
 #endif
+    return none;
 }
 
 /**
@@ -127,10 +142,15 @@ fn vm_release(mutaptr ptr, isize size) noexce -> ErrorCode
 {
 #if CX_SYSTEM_WIN
     cx_unused(size);
-    return ::VirtualFree(ptr, 0, MEM_RELEASE) ? none : Err_OpFail;
+    if (!::VirtualFree(ptr, 0, MEM_RELEASE)) {
+        return Err_OpFail;
+    }
 #else
-    return ::munmap(ptr, usize(size)) == 0 ? none : Err_OpFail;
+    if (::munmap(ptr, usize(size)) != 0) {
+        return Err_OpFail;
+    }
 #endif
+    return none;
 }
 
 }       // namespace mem

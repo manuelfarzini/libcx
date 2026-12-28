@@ -32,7 +32,7 @@ inln cons fn _ptr_untag(IErrorMessage* ptr) noexce -> IErrorMessage*;
 /// A tag that specifies the error type.
 enum ErrorTag : uptr
 {
-    NoneError = 0,
+    ErrorTag_None = 0,
     ErrorTagBeg = (1UL << 59) - 1,
     ArgumentError = 0b1UL << 59,
     FileOpenError = 0b10UL << 59,

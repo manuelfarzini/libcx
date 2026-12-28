@@ -3,6 +3,8 @@
 #ifndef CX_BASE_ALLOCATOR_HH
 #define CX_BASE_ALLOCATOR_HH
 
+#include "libcx/base/alloc_mode.hh"
+#include "libcx/base/bit_set.hh"
 #include "libcx/base/memory.hh"
 #include "libcx/base/prelude.hh"
 #include "libcx/base/slice.hh"
@@ -14,30 +16,14 @@
 
 namespace cx {
 
-using CX_DISTINCT(AllocError, ssize);
-odef cons AllocError AllocError_Exhausted           = 1;
-odef cons AllocError AllocError_InvalidPointer      = 2;
-odef cons AllocError AllocError_InvalidArgument     = 3;
-odef cons AllocError AllocError_ModeNotImplemented  = 4;
-
-using AllocFlag = u32;
-odef cons AllocFlag AllocFlag_None     = 0;
-odef cons AllocFlag AllocFlag_Zero     = 1;
-odef cons AllocFlag AllocFlag_Default  = AllocFlag_Zero;
-
-enum AllocMode : u8
+enum AllocError : u8
 {
-    AllocMode_Alloc,
-    AllocMode_Free,
-    AllocMode_FreeAll,
-    AllocMode_Resize,
-    AllocMode_QueryFeatures,
-    AllocMode_QueryInfo,
-    AllocMode_AllocNonZeroed,
-    AllocMode_ResizeNonZeroed,
+    AllocError_None                = 0,
+    AllocError_Exhausted           = 1,
+    AllocError_InvalidPointer      = 2,
+    AllocError_InvalidArgument     = 3,
+    AllocError_ModeNotImplemented  = 4,
 };
-
-using AllocModeSet = u32;
 
 /** Describes an allocation; `-1` denotes an unknown size or alignment. **/
 struct AllocQueryInfo
@@ -56,7 +42,7 @@ struct AllocQueryInfo
     - Alloc and Resize return exactly `size` exposed bytes on success.
     - Resize preserves the first `min(old_size, size)` bytes and preserves the old block on error.
     - The zeroing modes zero new bytes. Free receives zero for `old_size` on unsized release.
-    - QueryFeatures and QueryInfo write an `AllocModeSet` or `AllocQueryInfo` through `old_ptr`.
+    - QueryFeatures and QueryInfo write a `BitSet<AllocMode>` or `AllocQueryInfo` through `old_ptr`.
 **/
 using AllocProc = proc (*)(
     mutaptr    data,
@@ -75,37 +61,43 @@ struct Allocator
     mutaptr    data;
 };
 
-cx_inline cons fn alloc_mode_bit(AllocMode mode) noexce -> AllocModeSet
-{
-    return AllocModeSet(1) << mode;
-}
-
-/** Allocates an aligned region, zeroed unless `flags` disables zeroing. **/
-fn mem_alloc_bytes(
-    Allocator  alc,
-    ssize      size,
-    ssize      align  =  DEF_ALIGN,
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+fn _mem_alloc_bytes(
+    Allocator alc, AllocMode mode, ssize size, ssize align, SourceLoc loc
 ) noexce -> Res<Slice<u8>, AllocError> {
     cx_assert(size >= 0 && is_power_of_two(align));
     if (size == 0) {
         return {{}, none};
     }
     cx_assert(alc.call);
-    auto mode = (flags & AllocFlag_Zero) ? AllocMode_Alloc : AllocMode_AllocNonZeroed;
     return alc.call(alc.data, mode, size, align, null, 0, loc);
 }
 
-/** Allocates an aligned region and returns its address. **/
+/** Allocates an aligned, zeroed region. **/
+fn mem_alloc_bytes(
+    Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
+) noexce -> Res<Slice<u8>, AllocError> {
+    return _mem_alloc_bytes(alc, AllocMode_Alloc, size, align, loc);
+}
+
+/** Allocates an aligned region without requesting zeroing. **/
+fn mem_alloc_bytes_non_zeroed(
+    Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
+) noexce -> Res<Slice<u8>, AllocError> {
+    return _mem_alloc_bytes(alc, AllocMode_AllocNonZeroed, size, align, loc);
+}
+
+/** Allocates an aligned, zeroed region and returns its address. **/
 fn mem_alloc(
-    Allocator  alc,
-    ssize      size,
-    ssize      align  =  DEF_ALIGN,
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
 ) noexce -> Res<mutaptr, AllocError> {
-    auto [bytes, err] = mem_alloc_bytes(alc, size, align, flags, loc);
+    auto [bytes, err] = mem_alloc_bytes(alc, size, align, loc);
+    return {bytes.buf, err};
+}
+
+fn mem_alloc_non_zeroed(
+    Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
+) noexce -> Res<mutaptr, AllocError> {
+    auto [bytes, err] = mem_alloc_bytes_non_zeroed(alc, size, align, loc);
     return {bytes.buf, err};
 }
 
@@ -155,9 +147,9 @@ fn mem_free_all(Allocator alc, SourceLoc loc = source_location()) noexce -> Allo
 /** Queries the modes advertised by `alc`. **/
 fn mem_query_features(
     Allocator alc, SourceLoc loc = source_location()
-) noexce -> Res<AllocModeSet, AllocError> {
+) noexce -> Res<BitSet<AllocMode>, AllocError> {
     cx_assert(alc.call);
-    AllocModeSet modes{};
+    BitSet<AllocMode> modes = none;
     auto [bytes, err] = alc.call(alc.data, AllocMode_QueryFeatures, 0, 0, &modes, 0, loc);
     return {modes, err};
 }
@@ -172,8 +164,54 @@ fn mem_query_info(
     return {info, err};
 }
 
+fn _mem_resize_bytes(
+    Allocator  alc,
+    AllocMode  mode,
+    mutaptr    ptr,
+    ssize      old_size,
+    ssize      new_size,
+    ssize      align,
+    SourceLoc  loc
+) noexce -> Res<Slice<u8>, AllocError> {
+    cx_assert(new_size >= 0 && is_power_of_two(align));
+    auto alloc_mode = mode == AllocMode_Resize ? AllocMode_Alloc : AllocMode_AllocNonZeroed;
+    if (!ptr) {
+        return _mem_alloc_bytes(alc, alloc_mode, new_size, align, loc);
+    }
+    if (new_size == 0) {
+        return {{}, mem_free_size(alc, ptr, old_size, loc)};
+    }
+    if (new_size == old_size && is_aligned(ptr, align)) {
+        return {byte_slice(ptr, old_size), none};
+    }
+
+    cx_assert(alc.call && old_size > 0);
+    auto [bytes, err] = alc.call(alc.data, mode, new_size, align, ptr, old_size, loc);
+    if (err != AllocError_ModeNotImplemented) {
+        return {bytes, err};
+    }
+
+    // The fallback needs individual release, including if it must release the replacement.
+    auto [modes, query_err] = mem_query_features(alc, loc);
+    if (query_err || !contains(modes, AllocMode_Free)) {
+        return {{}, err};
+    }
+
+    auto [replacement, alloc_err] = _mem_alloc_bytes(alc, alloc_mode, new_size, align, loc);
+    if (alloc_err) {
+        return {{}, alloc_err};
+    }
+    mem_copy_no_over(mutaptr(replacement.buf), readptr(ptr), min2(old_size, new_size));
+    err = mem_free_size(alc, ptr, old_size, loc) or_else {
+        AllocError cleanup_err = mem_free_bytes(alc, replacement, loc);
+        cx_assert_hard(!cleanup_err, "allocator could not release the replacement");
+        return {{}, err};
+    }
+    return {replacement, none};
+}
+
 /**
-    Changes the size or alignment of an allocation, preserving its prefix.
+    Changes the size or alignment of an allocation, preserving its prefix and zeroing growth.
     @req
     - `new_size` is nonnegative and `align` is a positive power of two.
     - A nonnull `ptr` refers to a live allocation of exactly `old_size` exposed bytes from `alc`.
@@ -187,44 +225,21 @@ fn mem_resize_bytes(
     ssize      old_size,
     ssize      new_size,
     ssize      align     =  DEF_ALIGN,
-    AllocFlag  flags     =  AllocFlag_Default,
     SourceLoc  loc       =  source_location()
 ) noexce -> Res<Slice<u8>, AllocError> {
-    cx_assert(new_size >= 0 && is_power_of_two(align));
-    if (!ptr) {
-        return mem_alloc_bytes(alc, new_size, align, flags, loc);
-    }
-    if (new_size == 0) {
-        return {{}, mem_free_size(alc, ptr, old_size, loc)};
-    }
-    if (new_size == old_size && is_aligned(ptr, align)) {
-        return {byte_slice(ptr, old_size), none};
-    }
+    return _mem_resize_bytes(alc, AllocMode_Resize, ptr, old_size, new_size, align, loc);
+}
 
-    cx_assert(alc.call && old_size > 0);
-    auto mode = (flags & AllocFlag_Zero) ? AllocMode_Resize : AllocMode_ResizeNonZeroed;
-    auto [bytes, err] = alc.call(alc.data, mode, new_size, align, ptr, old_size, loc);
-    if (err != AllocError_ModeNotImplemented) {
-        return {bytes, err};
-    }
-
-    // The fallback needs individual release, including if it must release the replacement.
-    auto [modes, query_err] = mem_query_features(alc, loc);
-    if (query_err || !(modes & alloc_mode_bit(AllocMode_Free))) {
-        return {{}, err};
-    }
-
-    auto [replacement, alloc_err] = mem_alloc_bytes(alc, new_size, align, flags, loc);
-    if (alloc_err) {
-        return {{}, alloc_err};
-    }
-    mem_copy_no_over(mutaptr(replacement.buf), readptr(ptr), min2(old_size, new_size));
-    err = mem_free_size(alc, ptr, old_size, loc) or_else {
-        AllocError cleanup_err = mem_free_bytes(alc, replacement, loc);
-        cx_assert_hard(!cleanup_err, "allocator could not release the replacement");
-        return {{}, err};
-    }
-    return {replacement, none};
+/** Like `mem_resize_bytes`, without requesting zeroing of newly exposed bytes. **/
+fn mem_resize_bytes_non_zeroed(
+    Allocator  alc,
+    mutaptr    ptr,
+    ssize      old_size,
+    ssize      new_size,
+    ssize      align     =  DEF_ALIGN,
+    SourceLoc  loc       =  source_location()
+) noexce -> Res<Slice<u8>, AllocError> {
+    return _mem_resize_bytes(alc, AllocMode_ResizeNonZeroed, ptr, old_size, new_size, align, loc);
 }
 
 /** Resizes an aligned region and returns its address. **/
@@ -234,22 +249,32 @@ fn mem_resize(
     ssize      old_size,
     ssize      new_size,
     ssize      align     =  DEF_ALIGN,
-    AllocFlag  flags     =  AllocFlag_Default,
     SourceLoc  loc       =  source_location()
 ) noexce -> Res<mutaptr, AllocError> {
-    auto [bytes, err] = mem_resize_bytes(alc, ptr, old_size, new_size, align, flags, loc);
+    auto [bytes, err] = mem_resize_bytes(alc, ptr, old_size, new_size, align, loc);
+    return {bytes.buf, err};
+}
+
+fn mem_resize_non_zeroed(
+    Allocator  alc,
+    mutaptr    ptr,
+    ssize      old_size,
+    ssize      new_size,
+    ssize      align     =  DEF_ALIGN,
+    SourceLoc  loc       =  source_location()
+) noexce -> Res<mutaptr, AllocError> {
+    auto [bytes, err] = mem_resize_bytes_non_zeroed(alc, ptr, old_size, new_size, align, loc);
     return {bytes.buf, err};
 }
 
 // Native heap operations use the platform's natural alignment.
 
-fn _heap_alloc(ssize size, AllocFlag flags) noexce -> mutaptr
+fn _heap_alloc(ssize size, b32 zero) noexce -> mutaptr
 {
 #if CX_SYSTEM_WIN
-    return ::HeapAlloc(::GetProcessHeap(), (flags & AllocFlag_Zero) ? HEAP_ZERO_MEMORY : 0,
-                       usize(size));
+    return ::HeapAlloc(::GetProcessHeap(), zero ? HEAP_ZERO_MEMORY : 0, usize(size));
 #else
-    if (flags & AllocFlag_Zero) {
+    if (zero) {
         return ::calloc(1, usize(size));
     }
     return ::malloc(usize(size));
@@ -277,15 +302,14 @@ fn _heap_free(mutaptr ptr) noexce -> AllocError
     return none;
 }
 
-fn _heap_alloc_aligned(
-    ssize size, ssize align, AllocFlag flags
-) noexce -> Res<Slice<u8>, AllocError> {
+fn _heap_alloc_aligned(ssize size, ssize align, b32 zero) noexce -> Res<Slice<u8>, AllocError>
+{
     align = max2(align, PTR_ALIGN);
     ssize overhead = PTR_SIZE + (align - 1);
     if (size > MAX_SSIZE - overhead) {
         return {{}, AllocError_Exhausted};
     }
-    mutaptr base = _heap_alloc(size + overhead, flags);
+    mutaptr base = _heap_alloc(size + overhead, zero);
     if (!base) {
         return {{}, AllocError_Exhausted};
     }
@@ -302,7 +326,7 @@ fn _heap_free_aligned(mutaptr ptr) noexce -> AllocError
 }
 
 fn _heap_resize_aligned(
-    mutaptr ptr, ssize old_size, ssize size, ssize align, AllocFlag flags
+    mutaptr ptr, ssize old_size, ssize size, ssize align, b32 zero
 ) noexce -> Res<Slice<u8>, AllocError> {
     mutaptr base;
     mem_copy_no_over(mutaptr(&base), ptr_sub(ptr, PTR_SIZE), PTR_SIZE);
@@ -320,8 +344,7 @@ fn _heap_resize_aligned(
         mem_copy_no_over(base, readptr(&base), PTR_SIZE);
         bytes = byte_slice(ptr_add(base, PTR_SIZE), size);
     } else {
-        auto [replacement, err] = _heap_alloc_aligned(size, align, AllocFlag_None)
-          or_return {{}, err};
+        auto [replacement, err] = _heap_alloc_aligned(size, align, false) or_return {{}, err};
         bytes = replacement;
         mem_copy_no_over(mutaptr(bytes.buf), readptr(ptr), min2(size, old_size));
         err = _heap_free(base) or_else {
@@ -330,7 +353,7 @@ fn _heap_resize_aligned(
             return {{}, err};
         }
     }
-    if ((flags & AllocFlag_Zero) && size > old_size) {
+    if (zero && size > old_size) {
         mem_zero(bytes.buf + old_size, size - old_size);
     }
     return {bytes, none};
@@ -341,20 +364,18 @@ fn _heap_allocator_proc(
 ) noexce -> Res<Slice<u8>, AllocError> {
     switch (mode) {
         case AllocMode_Alloc:
-            return _heap_alloc_aligned(size, align, AllocFlag_Zero);
         case AllocMode_AllocNonZeroed:
-            return _heap_alloc_aligned(size, align, AllocFlag_None);
+            return _heap_alloc_aligned(size, align, mode == AllocMode_Alloc);
         case AllocMode_Free:
-            return {{}, ptr ? _heap_free_aligned(ptr) : AllocError{}};
+            if (!ptr) {
+                return {{}, none};
+            }
+            return {{}, _heap_free_aligned(ptr)};
         case AllocMode_Resize:
-            return _heap_resize_aligned(ptr, old_size, size, align, AllocFlag_Zero);
         case AllocMode_ResizeNonZeroed:
-            return _heap_resize_aligned(ptr, old_size, size, align, AllocFlag_None);
+            return _heap_resize_aligned(ptr, old_size, size, align, mode == AllocMode_Resize);
         case AllocMode_QueryFeatures:
-            *cast(AllocModeSet*, ptr) =
-                alloc_mode_bit(AllocMode_Alloc) | alloc_mode_bit(AllocMode_AllocNonZeroed) |
-                alloc_mode_bit(AllocMode_Free) | alloc_mode_bit(AllocMode_Resize) |
-                alloc_mode_bit(AllocMode_ResizeNonZeroed) | alloc_mode_bit(AllocMode_QueryFeatures);
+            *cast(BitSet<AllocMode>*, ptr) = HEAP_ALLOC_MODES;
             return {{}, none};
         default:
             return {{}, AllocError_ModeNotImplemented};
@@ -404,7 +425,7 @@ fn _panic_allocator_proc(
 ) noexce -> Res<Slice<u8>, AllocError> {
     switch (mode) {
         case AllocMode_QueryFeatures:
-            *cast(AllocModeSet*, ptr) = alloc_mode_bit(AllocMode_QueryFeatures);
+            *cast(BitSet<AllocMode>*, ptr) = bit_set(AllocMode_QueryFeatures);
             break;
         case AllocMode_Alloc:
         case AllocMode_AllocNonZeroed:
@@ -465,7 +486,7 @@ struct ArenaTemp
 {
     _Arena*        arena;
     _MemoryBlock*  block;
-    ssize           used;
+    ssize          used;
 };
 
 fn _arena_new_block(_Arena& arena, ssize cap, ssize align, SourceLoc loc) noexce -> AllocError
@@ -476,8 +497,7 @@ fn _arena_new_block(_Arena& arena, ssize cap, ssize align, SourceLoc loc) noexce
         return AllocError_Exhausted;
     }
     Allocator backing = arena.backing.call ? arena.backing : default_allocator();
-    auto [data, err] = mem_alloc_bytes(backing, cap + offset, align, AllocFlag_Default, loc)
-      or_return err;
+    auto [data, err] = mem_alloc_bytes(backing, cap + offset, align, loc) or_return err;
     auto block = _storage_as<_MemoryBlock>(data.buf, 1);
     *block = {arena.block, backing, data.buf + offset, 0, data.len - offset};
     arena.backing = backing;
@@ -582,10 +602,7 @@ fn _default_temp_allocator_proc(
             cx_assert(arena.temp_count == 0);
             return {{}, _arena_reset(arena, loc)};
         case AllocMode_QueryFeatures:
-            *cast(AllocModeSet*, ptr) =
-                alloc_mode_bit(AllocMode_Alloc) | alloc_mode_bit(AllocMode_AllocNonZeroed) |
-                alloc_mode_bit(AllocMode_FreeAll) | alloc_mode_bit(AllocMode_Resize) |
-                alloc_mode_bit(AllocMode_ResizeNonZeroed) | alloc_mode_bit(AllocMode_QueryFeatures);
+            *cast(BitSet<AllocMode>*, ptr) = ARENA_ALLOC_MODES;
             return {{}, none};
         default:
             return {{}, AllocError_ModeNotImplemented};

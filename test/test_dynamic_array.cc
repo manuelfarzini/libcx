@@ -13,21 +13,20 @@ struct FaultAllocator
     b32        fail_alloc;
     b32        fail_resize;
     b32        fail_free;
-    AllocFlag  last_alloc_flags;
+    AllocMode  last_alloc_mode;
     isize      resizes;
 };
 
 intern fn fault_proc(
-    mutaptr data, AllocMode mode, isize size, isize align,
-    mutaptr old_ptr, isize old_size, AllocFlag flags
+    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old_ptr, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& fault = *cast(FaultAllocator*, data);
-    if (mode == AllocMode_Alloc) {
-        fault.last_alloc_flags = flags;
+    if (mode == AllocMode_Alloc || mode == AllocMode_AllocNonZeroed) {
+        fault.last_alloc_mode = mode;
         if (fault.fail_alloc) {
             return {null, AllocErr_Exhausted};
         }
-    } else if (mode == AllocMode_Resize) {
+    } else if (mode == AllocMode_Resize || mode == AllocMode_ResizeNonZeroed) {
         ++fault.resizes;
         if (fault.fail_resize) {
             return {old_ptr, AllocErr_Exhausted};
@@ -36,7 +35,7 @@ intern fn fault_proc(
         return {old_ptr, AllocErr_InvalidMode};
     }
     auto a = heap_allocator();
-    return a.call(a.data, mode, size, align, old_ptr, old_size, flags);
+    return a.call(a.data, mode, size, align, old_ptr, old_size);
 }
 
 intern fn empty_and_full(TestState& test) noexce -> void
@@ -80,7 +79,7 @@ intern fn allocator_failures(TestState& test) noexce -> void
     auto [arr, err] = make<i32>(0, alc);
     CX_REQUIRE(test, !err);
     defer(fault = {}; CX_CHECK(test, !free(arr)));
-    CX_CHECK(test, fault.last_alloc_flags == AllocFlag_Zero);
+    CX_CHECK(test, fault.last_alloc_mode == AllocMode_Alloc);
     CX_REQUIRE(test, !resize(arr, arr.cap));
     arr[0] = 17;
     auto ptr = arr.buf;
@@ -143,10 +142,10 @@ intern fn resize_and_alignment(TestState& test) noexce -> void
         i32 value = 42;
     };
     FaultAllocator fault{};
-    auto [arr, err] = make<Value>(1, {fault_proc, &fault}, AllocFlag_None);
+    auto [arr, err] = make_non_zeroed<Value>(1, {fault_proc, &fault});
     CX_REQUIRE(test, !err);
     defer(CX_CHECK(test, !free(arr)));
-    CX_CHECK(test, fault.last_alloc_flags == AllocFlag_None);
+    CX_CHECK(test, fault.last_alloc_mode == AllocMode_AllocNonZeroed);
     CX_CHECK(test, uptr(arr.buf) % align_of(Value) == 0);
     CX_REQUIRE(test, !resize(arr, 17));
     CX_CHECK(test, uptr(arr.buf) % align_of(Value) == 0);
@@ -155,7 +154,7 @@ intern fn resize_and_alignment(TestState& test) noexce -> void
     }
     arr[0].value = 14;
     arr[16].value = 83;
-    CX_REQUIRE(test, !resize(arr, 1) && !resize(arr, 17, AllocFlag_None));
+    CX_REQUIRE(test, !resize(arr, 1) && !resize_non_zeroed(arr, 17));
     CX_CHECK(test, arr[0].value == 14 && arr[16].value == 83);
     CX_REQUIRE(test, !resize(arr, 1) && !resize(arr, 17));
     CX_CHECK(test, arr[0].value == 14 && arr[16].value == 0);

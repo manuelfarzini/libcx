@@ -9,7 +9,6 @@
 #include "libcx/conf/type.hh"
 #include "libcx/mem/allocator.hh"
 #include "libcx/str/decode.hh"
-#include "libcx/str/zero_string.hh"
 #include "libcx/trait/qualifier.hh"
 #include "libcx/trait/relation.hh"
 #include "libcx/uti/tuple.hh"
@@ -219,7 +218,7 @@ fn str8_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str8, ErrorC
     if (n == 0) {
         return {{}, none};
     }
-    auto [ptr, err] = mem_alloc(a, n, align_of(u8), AllocFlag_None)
+    auto [ptr, err] = mem_alloc_non_zeroed(a, n, align_of(u8))
         or_return {str8{}, err};
     mem_move(ptr, src, n);
     return {str8_from(ptr, n), none};
@@ -231,7 +230,7 @@ fn str16_clone_from(readptr src, isize n, Allocator a) noexce -> Res<str16, Erro
     if (n == 0) {
         return {{}, none};
     }
-    auto [ptr, err] = mem_alloc(a, n * 2, align_of(u16), AllocFlag_None)
+    auto [ptr, err] = mem_alloc_non_zeroed(a, n * 2, align_of(u16))
         or_return {str16{}, err};
     mem_move(ptr, src, n * 2);
     return {str16_from(ptr, n), none};

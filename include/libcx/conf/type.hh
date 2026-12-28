@@ -35,7 +35,6 @@ struct ZeroType
     }
 };
 odef cons ZeroType null;
-odef cons ZeroType none;
 
 }       // namespace cx
 #endif  // CX_CONF_TYPE_HH

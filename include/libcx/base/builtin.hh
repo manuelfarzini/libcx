@@ -5,6 +5,7 @@
 
 #include "libcx/base/allocator.hh"
 #include "libcx/base/array.hh"
+#include "libcx/base/bit_set.hh"
 #include "libcx/base/concept.hh"
 #include "libcx/base/context.hh"
 #include "libcx/base/map.hh"
@@ -26,24 +27,35 @@ namespace cx {
 **/
 template<StorageType T>
 fn cx_new(
-    ssize      align,
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    ssize align, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<T*, AllocError> {
     cx_assert(align >= align_of(T));
-    auto [ptr, err] = mem_alloc(alc, size_of(T), align, flags, loc) or_return {null, err};
+    auto [ptr, err] = mem_alloc(alc, size_of(T), align, loc) or_return {null, err};
     return {_storage_as<T>(ptr, 1), none};
 }
 
 /** Allocates storage for one value, with its natural alignment. **/
 template<StorageType T>
 fn cx_new(
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<T*, AllocError> {
-    return cx_new<T>(align_of(T), alc, flags, loc);
+    return cx_new<T>(align_of(T), alc, loc);
+}
+
+template<StorageType T>
+fn cx_new_non_zeroed(
+    ssize align, Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<T*, AllocError> {
+    cx_assert(align >= align_of(T));
+    auto [ptr, err] = mem_alloc_non_zeroed(alc, size_of(T), align, loc) or_return {null, err};
+    return {_storage_as<T>(ptr, 1), none};
+}
+
+template<StorageType T>
+fn cx_new_non_zeroed(
+    Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<T*, AllocError> {
+    return cx_new_non_zeroed<T>(align_of(T), alc, loc);
 }
 
 /** Allocates storage for a copy of `value`. **/
@@ -51,7 +63,7 @@ template<StorageType T>
 fn new_clone(
     T const& value, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<T*, AllocError> {
-    auto [ptr, err] = mem_alloc(alc, size_of(T), align_of(T), AllocFlag_None, loc)
+    auto [ptr, err] = mem_alloc_non_zeroed(alc, size_of(T), align_of(T), loc)
       or_return {null, err};
     mem_copy_no_over(ptr, readptr(&value), size_of(T));
     return {_storage_as<T>(ptr, 1), none};
@@ -64,6 +76,20 @@ fn cx_free(
     return mem_free(alc, ptr, loc);
 }
 
+template<SomeSlice S>
+fn _make_slice(
+    ssize len, ssize align, Allocator alc, AllocMode mode, SourceLoc loc
+) noexce -> Res<S, AllocError> with (StorageType<ElemIn<S>>) {
+    using E = ElemIn<S>;
+    cx_assert(len >= 0 && align >= align_of(E));
+    if (len > MAX_SSIZE / size_of(E)) {
+        return {{}, AllocError_Exhausted};
+    }
+    auto [bytes, err] = _mem_alloc_bytes(alc, mode, len * size_of(E), align, loc)
+      or_return {{}, err};
+    return {{_storage_as<E>(bytes.buf, len), len}, none};
+}
+
 /**
     Allocates a slice of `len` elements with an explicit alignment.
     @req
@@ -71,30 +97,31 @@ fn cx_free(
 **/
 template<SomeSlice S>
 fn cx_make(
-    ssize      len,
-    ssize      align,
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    ssize len, ssize align, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<S, AllocError> with (StorageType<ElemIn<S>>) {
-    using E = ElemIn<S>;
-    cx_assert(len >= 0 && align >= align_of(E));
-    if (len > MAX_SSIZE / size_of(E)) {
-        return {{}, AllocError_Exhausted};
-    }
-    auto [ptr, err] = mem_alloc(alc, len * size_of(E), align, flags, loc) or_return {{}, err};
-    return {{_storage_as<E>(ptr, len), len}, none};
+    return _make_slice<S>(len, align, alc, AllocMode_Alloc, loc);
 }
 
 /** Allocates a slice of `len` elements, using the element's natural alignment. **/
 template<SomeSlice S>
 fn cx_make(
-    ssize      len,
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    ssize len, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<S, AllocError> with (StorageType<ElemIn<S>>) {
-    return cx_make<S>(len, align_of(ElemIn<S>), alc, flags, loc);
+    return cx_make<S>(len, align_of(ElemIn<S>), alc, loc);
+}
+
+template<SomeSlice S>
+fn cx_make_non_zeroed(
+    ssize len, ssize align, Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<S, AllocError> with (StorageType<ElemIn<S>>) {
+    return _make_slice<S>(len, align, alc, AllocMode_AllocNonZeroed, loc);
+}
+
+template<SomeSlice S>
+fn cx_make_non_zeroed(
+    ssize len, Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<S, AllocError> with (StorageType<ElemIn<S>>) {
+    return cx_make_non_zeroed<S>(len, align_of(ElemIn<S>), alc, loc);
 }
 
 /**
@@ -107,15 +134,11 @@ fn cx_make(
 **/
 template<SomeDynamicArray A>
 fn cx_make(
-    ssize      len,
-    ssize      cap,
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    ssize len, ssize cap, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<A, AllocError> {
     cx_assert(len >= 0 && len <= cap);
     A arr{null, 0, 0, alc};
-    auto err = reserve(arr, cap, flags, loc) or_return {arr, err};
+    auto err = reserve(arr, cap, loc) or_return {arr, err};
     arr.len = len;
     return {arr, none};
 }
@@ -123,12 +146,27 @@ fn cx_make(
 /** Allocates an array whose initial length and capacity are both `len`. **/
 template<SomeDynamicArray A>
 fn cx_make(
-    ssize      len    =  0,
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    ssize len = 0, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<A, AllocError> {
-    return cx_make<A>(len, len, alc, flags, loc);
+    return cx_make<A>(len, len, alc, loc);
+}
+
+template<SomeDynamicArray A>
+fn cx_make_non_zeroed(
+    ssize len, ssize cap, Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<A, AllocError> {
+    cx_assert(len >= 0 && len <= cap);
+    A arr{null, 0, 0, alc};
+    auto err = reserve_non_zeroed(arr, cap, loc) or_return {arr, err};
+    arr.len = len;
+    return {arr, none};
+}
+
+template<SomeDynamicArray A>
+fn cx_make_non_zeroed(
+    ssize len = 0, Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<A, AllocError> {
+    return cx_make_non_zeroed<A>(len, len, alc, loc);
 }
 
 /** Releases an array's full allocation using its stored allocator. **/
@@ -155,14 +193,21 @@ fn cx_make(Allocator alc = current_allocator()) noexce -> M
 **/
 template<SomeMap M>
 fn cx_make(
-    ssize      cap,
-    Allocator  alc    =  current_allocator(),
-    AllocFlag  flags  =  AllocFlag_Default,
-    SourceLoc  loc    =  source_location()
+    ssize cap, Allocator alc = current_allocator(), SourceLoc loc = source_location()
 ) noexce -> Res<M, AllocError> {
     cx_assert(cap >= 0);
     M m = cx_make<M>(alc);
-    auto err = reserve(m, cap, flags, loc);
+    auto err = reserve(m, cap, loc);
+    return {m, err};
+}
+
+template<SomeMap M>
+fn cx_make_non_zeroed(
+    ssize cap, Allocator alc = current_allocator(), SourceLoc loc = source_location()
+) noexce -> Res<M, AllocError> {
+    cx_assert(cap >= 0);
+    M m = cx_make<M>(alc);
+    auto err = reserve_non_zeroed(m, cap, loc);
     return {m, err};
 }
 

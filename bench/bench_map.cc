@@ -75,8 +75,14 @@ fn measure(Workload& work, BenchVariant variant, BenchSetupProc setup = null) no
     BenchSample samples[bench_sample_count(1, opts.rotations)];
     bench_run({&variant, 1}, &work, {samples, count_of(samples)}, opts, setup);
     auto stats = bench_stats({samples, count_of(samples)}, 0);
-    ::printf("%6u keys  %-16s %6.2f ns/key\n", u32(work.count), variant.name,
+    ::printf("%6u keys  %-16s %6.2f ns/", u32(work.count), variant.name,
              stats.ns_per_call / f64(work.count));
+    if (variant.run == churn_batch) {
+        u64 slots = u64(cap(work.map));
+        ::printf("pair  (%u%% of %u slots)\n", u32(work.count * 100 / slots), u32(slots));
+    } else {
+        ::puts("key");
+    }
 }
 
 int main()
@@ -89,7 +95,13 @@ int main()
         measure(work, {"clear + fill", fill_batch<false>});
         measure(work, {"hit", lookup_batch<true>}, populate);
         measure(work, {"miss", lookup_batch<false>}, populate);
-        measure(work, {"remove + insert", churn_batch}, populate);
+        // Keep the slot count fixed while varying the live load. One operation is a pair.
+        cons u64 loads[]{25, 50, 75};
+        for (u64 load : loads) {
+            work.count = u64(capacity) * load / 100;
+            measure(work, {"remove + insert", churn_batch}, populate);
+            cx_assert_hard(cap(work.map) == capacity && len(work.map) == ssize(work.count));
+        }
         cx_assert_hard(!cx_delete(work.map));
     }
 }

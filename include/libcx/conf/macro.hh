@@ -117,6 +117,10 @@
 
 // Syntax and keyword macros.
 
+#ifndef none
+#    define none {}
+#endif
+
 #ifndef or_return
 #    define or_return ; if (err) unlike return
 #endif

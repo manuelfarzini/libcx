@@ -42,8 +42,9 @@ noinln intern fn grow_array(isize count, isize threshold, u64 seed) noexce -> Gr
             isize grown = _array_grown_capacity(cap, cx_max2(next, 16),
                                                ISIZE_MAX / stride, stride, threshold);
             auto old_addr = uptr(buf);
-            auto [ptr, err] = mem_resize(a, buf, cap * stride, grown * stride,
-                                         align_of(u64), AllocFlag_None);
+            auto [ptr, err] = mem_resize_non_zeroed(
+                a, buf, cap * stride, grown * stride, align_of(u64)
+            );
             cx_assert_hard(!err, "Growth benchmark allocation failed");
             if (cap != 0) {
                 ++stats.resizes;

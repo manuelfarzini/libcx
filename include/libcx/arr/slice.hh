@@ -54,13 +54,8 @@ struct Slice
 template<typename E>
 Slice(E*, isize) -> Slice<E>;
 
-/** Allocates a slice of passive elements without running C++ initializers. **/
 template<typename S>
-fn cx_make(
-    isize      num,
-    Allocator  a      = default_allocator(),
-    AllocFlag  flags  = AllocFlag_Default
-) noexce -> Res<S, ErrorCode>
+fn _make_slice(isize num, Allocator a, AllocMode mode) noexce -> Res<S, ErrorCode>
     with (same_as<S, Slice<typename S::Elem>> && PassiveType<typename S::Elem>)
 {
     using E = typename S::Elem;
@@ -71,9 +66,24 @@ fn cx_make(
         return {{}, none};
     }
     isize size = num * size_of(E);
-    auto [ptr, err] = mem_alloc(a, size, align_of(E), flags)
+    auto [ptr, err] = _mem_alloc(a, mode, size, align_of(E))
         or_return {S{}, err};
     return {{cast(E*, ::memmove(ptr, ptr, usize(size))), num}, none};
+}
+
+/** Allocates a slice of passive elements without running C++ initializers. **/
+template<typename S>
+fn cx_make(isize num, Allocator a = default_allocator()) noexce -> Res<S, ErrorCode>
+    with (same_as<S, Slice<typename S::Elem>> && PassiveType<typename S::Elem>)
+{
+    return _make_slice<S>(num, a, AllocMode_Alloc);
+}
+
+template<typename S>
+fn cx_make_non_zeroed(isize num, Allocator a = default_allocator()) noexce -> Res<S, ErrorCode>
+    with (same_as<S, Slice<typename S::Elem>> && PassiveType<typename S::Elem>)
+{
+    return _make_slice<S>(num, a, AllocMode_AllocNonZeroed);
 }
 
 /** Releases a slice that describes the entire allocation. Does not destroy its elements. **/

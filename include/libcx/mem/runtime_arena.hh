@@ -80,7 +80,7 @@ fn arena_deinit(RuntimeArena& arena) noexce -> ErrorCode
 }
 
 fn _runtime_arena_alloc(
-    RuntimeArena& arena, isize size, isize align, AllocFlag flags
+    RuntimeArena& arena, isize size, isize align, isize zero_from
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto block = arena.head;
     isize off = block != null ? _arena_offset(block->buf, block->pos, block->cap, size, align) : -1;
@@ -94,7 +94,7 @@ fn _runtime_arena_alloc(
         }
         Allocator backing = arena.backing.call != null ? arena.backing : default_allocator();
         isize extent = prefix + cap;
-        auto [storage, err] = mem_alloc(backing, extent, block_align, AllocFlag_None)
+        auto [storage, err] = mem_alloc_non_zeroed(backing, extent, block_align)
             or_return {null, err};
         RuntimeArenaBlock value{block, byteptr(storage) + prefix, cap, 0, extent};
         block = cast(RuntimeArenaBlock*, ::memcpy(storage, &value, sizeof(value)));
@@ -103,8 +103,8 @@ fn _runtime_arena_alloc(
         off = 0;
     }
     auto ptr = block->buf + off;
-    if (flags & AllocFlag_Zero) {
-        ::memset(ptr, 0, usize(size));
+    if (zero_from < size) {
+        ::memset(ptr + zero_from, 0, usize(size - zero_from));
     }
     block->pos = off + size;
     return {ptr, none};
@@ -123,19 +123,24 @@ fn _runtime_arena_reset(RuntimeArena& arena) noexce -> ErrorCode
 }
 
 fn _runtime_arena_proc(
-    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize old_size,
-    AllocFlag flags
+    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& arena = *cast(RuntimeArena*, data);
     switch (mode) {
         case AllocMode_Alloc:
-            return _runtime_arena_alloc(arena, size, align, flags);
+        case AllocMode_AllocNonZeroed:
+            return _runtime_arena_alloc(arena, size, align, mode == AllocMode_Alloc ? 0 : size);
+        case AllocMode_QueryFeatures:
+            *cast(BitSet<AllocMode>*, old) = ARENA_ALLOC_MODES;
+            return {null, none};
+        case AllocMode_QueryInfo:
         case AllocMode_Free:
             return {null, AllocErr_InvalidMode};
         case AllocMode_FreeAll:
             cx_assert(arena.temps == 0);
             return {null, _runtime_arena_reset(arena)};
         case AllocMode_Resize:
+        case AllocMode_ResizeNonZeroed:
             break;
     }
     if (size <= 0 || old_size < 0) {
@@ -149,7 +154,7 @@ fn _runtime_arena_proc(
         if (block != null) {
             isize off = _arena_last_offset(block->buf, block->pos, old, old_size);
             if (off >= 0 && size <= block->cap - off) {
-                if (flags & AllocFlag_Zero) {
+                if (mode == AllocMode_Resize) {
                     auto err = mem_zero(byteptr(old) + old_size, size - old_size)
                         or_return {old, err};
                 }
@@ -158,8 +163,9 @@ fn _runtime_arena_proc(
             }
         }
     }
-    auto [ptr, err] = _runtime_arena_alloc(arena, size, align, flags)
-        or_return {old, err};
+    auto [ptr, err] = _runtime_arena_alloc(
+        arena, size, align, mode == AllocMode_Resize ? old_size : size
+    ) or_return {old, err};
     mem_copy(ptr, old, cx_min2(size, old_size));
     return {ptr, none};
 }

@@ -6,6 +6,7 @@
 #    include <sys/wait.h>
 #endif
 
+#include "libcx/base/bit_set.hh"
 #include "libcx/base/builtin.hh"
 #include "libcx/base/concept.hh"
 #include "libcx/base/trait.hh"
@@ -249,8 +250,14 @@ CX_TEST_DEFINE(base_assertions)
 
 CX_TEST_DEFINE(base_foundation)
 {
-    using CX_DISTINCT(OtherError, ssize);
-    static_assert(!is_same<AllocError, OtherError>);
+    using CX_DISTINCT(UserID, u64);
+    using CX_DISTINCT(GroupID, u64);
+    static_assert(!is_same<UserID, GroupID> && !is_enum<UserID>);
+    static_assert(is_same<__underlying_type(AllocMode), u8>);
+    static_assert(is_same<__underlying_type(AllocError), u8>);
+    static_assert(AllocError_None == 0 && AllocError_Exhausted == 1);
+    static_assert(AllocError_InvalidPointer == 2 && AllocError_InvalidArgument == 3);
+    static_assert(AllocError_ModeNotImplemented == 4);
     TestMemberTypes<s32, ssize> const members{};
     CX_USE_MEMBER_TYPES(members);
     static_assert(is_same<Elem, s32> && is_same<Size, ssize>);
@@ -286,9 +293,63 @@ CX_TEST_DEFINE(base_foundation)
     cx_assert_hard(cleanups == 7);
     cx_assert_hard(_test_defer_loop_return(cleanups) == 7 && cleanups == 14);
 
-    AllocError err = none;
+    AllocError err = AllocError_InvalidPointer;
+    cx_assert_hard(err);
+    err = none;
     s32* ptr = null;
     cx_assert_hard(!err && !ptr);
+}
+
+template<typename E, typename U>
+concept TestBitSet = requires { typename BitSet<E, U>; };
+
+template<typename E>
+concept TestModeIndex = requires (BitSet<AllocMode>& set, E e) { insert(set, e); };
+
+CX_TEST_DEFINE(base_bit_set)
+{
+    static_assert(TestBitSet<AllocMode, u8> && !TestBitSet<AllocMode, s32>);
+    static_assert(!TestBitSet<u8, u8> && !TestBitSet<AllocMode, bool>);
+    static_assert(TestModeIndex<AllocMode> && !TestModeIndex<AllocError> && !TestModeIndex<u8>);
+    static_assert(PassiveType<BitSet<AllocMode>>);
+    static_assert(size_of(BitSet<AllocMode, u8>) == 1);
+    static_assert(AllocMode_Alloc == 0 && bit_set(AllocMode_Alloc).bits == 1);
+    static_assert(bit_set<AllocMode, u8>(AllocMode_ResizeNonZeroed).bits == 0x80);
+    cons auto a = bit_set(AllocMode_Alloc, AllocMode_Free);
+    cons auto b = bit_set(AllocMode_Resize, AllocMode_Free);
+    static_assert((a | b).bits == 11 && (a & b).bits == 2 && (a - b).bits == 1);
+    static_assert(contains(a, AllocMode_Alloc) && !contains(a, AllocMode_Resize));
+
+    BitSet<AllocMode, u8> modes = none;
+    cx_assert_hard(!modes.bits && !contains(modes, AllocMode_Alloc));
+    for (ssize i = 0; i < 8; i += 1) {
+        insert(modes, AllocMode(i));
+        insert(modes, AllocMode(i));
+        cx_assert_hard(contains(modes, AllocMode(i)));
+    }
+    cx_assert_hard(modes.bits == 0xFF);
+    remove(modes, AllocMode_Alloc);
+    remove(modes, AllocMode_Alloc);
+    insert(modes, AllocMode(8));
+    remove(modes, AllocMode(255));
+    cx_assert_hard(modes.bits == 0xFE && !contains(modes, AllocMode(8)));
+    modes = none;
+    cx_assert_hard(!modes.bits);
+
+    enum Index : s64
+    {
+        Index_First,
+        Index_Second,
+    };
+    static_assert(bit_set<Index, u32>(Index(31)).bits == 0x80000000u);
+    static_assert(bit_set<Index, u64>(Index(63)).bits == 0x8000000000000000ull);
+    static_assert(!bit_set<Index, u64>(Index(-1), Index(64), Index(MAX_SSIZE)).bits);
+    auto wide = bit_set<Index, u64>(Index_First, Index_Second);
+    for (ssize i = -1; i <= 64; i += 1) {
+        insert(wide, Index(i));
+        cx_assert_hard(contains(wide, Index(i)) == (i >= 0 && i < 64));
+    }
+    cx_assert_hard(wide.bits == u64(-1));
 }
 
 CX_TEST_DEFINE(base_memory)
@@ -428,6 +489,7 @@ struct TestAllocator
 {
     b32    reject_alloc;
     b32    emulate_resize;
+    b32    omit_free;
     ssize  free_size;
     ssize  free_count;
 };
@@ -442,6 +504,16 @@ fn _test_allocator_proc(
     SourceLoc  loc
 ) noexce -> Res<Slice<u8>, AllocError> {
     auto& state = *cast(TestAllocator*, data);
+    if (mode == AllocMode_QueryFeatures && state.emulate_resize) {
+        cx_assert_hard(!size && !align && ptr && !old_size);
+        auto& features = *cast(BitSet<AllocMode>*, ptr);
+        cx_assert_hard(!features.bits);
+        features = bit_set(AllocMode_Alloc, AllocMode_AllocNonZeroed, AllocMode_QueryFeatures);
+        if (!state.omit_free) {
+            insert(features, AllocMode_Free);
+        }
+        return {{}, none};
+    }
     if (mode == AllocMode_Resize || mode == AllocMode_ResizeNonZeroed) {
         if (state.emulate_resize) {
             return {{}, AllocError_ModeNotImplemented};
@@ -458,7 +530,76 @@ fn _test_allocator_proc(
         state.free_size = old_size;
     }
     Allocator heap = heap_allocator();
-    return heap.call(heap.data, mode, size, align, ptr, old_size, loc);
+    auto [bytes, err] = heap.call(heap.data, mode, size, align, ptr, old_size, loc);
+    if (!err && mode == AllocMode_AllocNonZeroed) {
+        mem_set(bytes.buf, 0xAA, bytes.len);
+    }
+    if (!err && mode == AllocMode_ResizeNonZeroed && size > old_size) {
+        mem_set(bytes.buf + old_size, 0xBB, size - old_size);
+    }
+    return {bytes, err};
+}
+
+CX_TEST_DEFINE(base_allocator_features)
+{
+    auto [heap, heap_err] = mem_query_features(heap_allocator());
+    static_assert(is_same<declt(heap), BitSet<AllocMode>>);
+    cx_assert_hard(!heap_err && contains(heap, AllocMode_Alloc) && contains(heap, AllocMode_Free));
+    cx_assert_hard(contains(heap, AllocMode_Resize) && contains(heap, AllocMode_QueryFeatures));
+    cx_assert_hard(contains(heap, AllocMode_AllocNonZeroed));
+    cx_assert_hard(contains(heap, AllocMode_ResizeNonZeroed));
+    cx_assert_hard(!contains(heap, AllocMode_QueryInfo) && !contains(heap, AllocMode_FreeAll));
+    DefaultTempAllocator arena{};
+    auto [temp, temp_err] = mem_query_features(default_temp_allocator(arena));
+    cx_assert_hard(!temp_err && !arena.arena.block);
+    remove(heap, AllocMode_Free);
+    insert(heap, AllocMode_FreeAll);
+    cx_assert_hard(temp.bits == heap.bits);
+    auto [panic, panic_err] = mem_query_features(panic_allocator());
+    cx_assert_hard(!panic_err && panic.bits == bit_set(AllocMode_QueryFeatures).bits);
+    auto [empty, nil_err] = mem_query_features(nil_allocator());
+    cx_assert_hard(nil_err == AllocError_ModeNotImplemented && !empty.bits);
+    auto [missing, err] = mem_alloc_non_zeroed(nil_allocator(), 1);
+    cx_assert_hard(!missing && err == AllocError_Exhausted);
+}
+
+CX_TEST_DEFINE(base_allocator_modes)
+{
+    TestAllocator state{};
+    Allocator alc{_test_allocator_proc, &state};
+    auto [zero, zero_err] = mem_alloc_bytes_non_zeroed(panic_allocator(), 0);
+    cx_assert_hard(!zero_err && !zero.buf && !zero.len);
+    auto [p, alloc_err] = mem_resize_non_zeroed(alc, null, 0, 8);
+    cx_assert_hard(!alloc_err && byteptr(p)[0] == 0xAA);
+    auto [q, resize_err] = mem_resize_bytes_non_zeroed(alc, p, 8, 24);
+    cx_assert_hard(!resize_err && q[7] == 0xAA && q[8] == 0xBB && q[23] == 0xBB);
+
+    state.emulate_resize = true;
+    state.omit_free = true;
+    auto [failed, failed_err] = mem_resize(alc, q.buf, 24, 32);
+    cx_assert_hard(!failed && failed_err == AllocError_ModeNotImplemented && !state.free_count);
+    state.omit_free = false;
+    auto [r, grow_err] = mem_resize(alc, q.buf, 24, 32);
+    cx_assert_hard(!grow_err && byteptr(r)[23] == 0xBB && !byteptr(r)[24] && !byteptr(r)[31]);
+    auto [s, nonzero_err] = mem_resize_non_zeroed(alc, r, 32, 40);
+    cx_assert_hard(!nonzero_err && !byteptr(s)[31] && byteptr(s)[32] == 0xAA);
+    auto [released, free_err] = mem_resize_non_zeroed(alc, s, 40, 0);
+    cx_assert_hard(!released && !free_err && state.free_count == 3 && state.free_size == 40);
+
+    state.emulate_resize = false;
+    auto [a, err] = cx_make_non_zeroed<Array<u8>>(3, 10, alc);
+    cx_assert_hard(!err && a.len == 3 && a.cap == 10 && a[0] == 0xAA && a.buf[9] == 0xAA);
+    cx_assert_hard(!resize_non_zeroed(a, 12) && a[9] == 0xAA && a[11] == 0xBB);
+    cx_assert_hard(!resize(a, 2) && !resize(a, 18));
+    for (ssize i = 0; i < a.len; i += 1) {
+        cx_assert_hard(a[i] == (i < 2 ? 0xAA : 0));
+    }
+    cx_assert_hard(!cx_delete(a));
+    auto [items, items_err] = cx_make_non_zeroed<Slice<u8>>(7, 64, alc);
+    cx_assert_hard(!items_err && is_aligned(items.buf, 64) && items[6] == 0xAA);
+    cx_assert_hard(!cx_delete(items, alc));
+    auto [item, item_err] = cx_new_non_zeroed<u8>(alc);
+    cx_assert_hard(!item_err && *item == 0xAA && !cx_free(item, alc));
 }
 
 CX_TEST_DEFINE(base_heap)
@@ -466,6 +607,9 @@ CX_TEST_DEFINE(base_heap)
     Allocator heap = heap_allocator();
     auto [p, alloc_err] = mem_alloc(heap, 61, 256);
     cx_assert_hard(!alloc_err && is_aligned(p, 256));
+    for (ssize i = 0; i < 61; i += 1) {
+        cx_assert_hard(!byteptr(p)[i]);
+    }
     mem_set(p, 0xCC, 61);
 
     auto [q, resize_err] = mem_resize(heap, p, 61, 76, PTR_ALIGN);
@@ -473,7 +617,7 @@ CX_TEST_DEFINE(base_heap)
     for (ssize i = 0; i < 76; i += 1) {
         cx_assert_hard(byteptr(q)[i] == (i < 61 ? 0xCC : 0));
     }
-    auto [r, shrink_err] = mem_resize(heap, q, 76, 48, PTR_ALIGN, AllocFlag_None);
+    auto [r, shrink_err] = mem_resize_non_zeroed(heap, q, 76, 48, PTR_ALIGN);
     cx_assert_hard(!shrink_err && is_aligned(r, PTR_ALIGN));
 
     auto [rejected, huge_err] = mem_resize(heap, r, 48, MAX_SSIZE, PTR_ALIGN);
@@ -483,7 +627,8 @@ CX_TEST_DEFINE(base_heap)
     }
     cx_assert_hard(!mem_free_size(heap, r, 48));
 
-    TestAllocator state{false, true, 0, 0};
+    TestAllocator state{};
+    state.emulate_resize = true;
     Allocator emulate{_test_allocator_proc, &state};
     auto [original, original_err] = mem_alloc(emulate, 40);
     cx_assert_hard(!original_err);
@@ -624,9 +769,12 @@ int main()
 {
     CX_TEST_CASE(base_assertions);
     CX_TEST_CASE(base_foundation);
+    CX_TEST_CASE(base_bit_set);
     CX_TEST_CASE(base_memory);
     CX_TEST_CASE(base_mem_copy);
     CX_TEST_CASE(base_heap);
+    CX_TEST_CASE(base_allocator_features);
+    CX_TEST_CASE(base_allocator_modes);
     CX_TEST_CASE(base_temporary);
     CX_TEST_CASE(base_collections);
     CX_TEST_CASE(base_strings);

@@ -189,8 +189,8 @@
 
   - `proposition` (`inline constexpr bool`).
 
-  - `none` (`{}`): value initialization del tipo di errore previsto dal contesto, per rappresentare
-    l'assenza di errore. Si veda la sezione relativa ai valori speciali.
+  - `none` (`{}`): inizializzazione al valore di assenza o all'insieme vuoto, secondo il tipo
+    previsto dal contesto. Si veda la sezione relativa ai valori speciali.
 
   - `size_of(T)`, `size_of...(Ts)` (parameter pack), `align_of`, `align_as` e `count_of` (array nativi).
 
@@ -279,11 +279,33 @@
   #endif
   ```
 
-- Un caso d'uso è la definizione dei tipi di errore specifici dei diversi domini.
+- Un caso d'uso è distinguere identificatori con lo stesso tipo sottostante.
 
   ```
-  using CX_DISTINCT(AllocError, ssize);
-  using CX_DISTINCT(IOError, ssize);
+  using CX_DISTINCT(UserID, u64);
+  using CX_DISTINCT(GroupID, u64);
+  ```
+
+### Enum e `BitSet`
+
+- Per un insieme di valori enumerati usiamo `enum` nativi non scoped con tipo sottostante esplicito.
+  I valori sono enumeratori, non costanti definite su un alias intero o su un `Distinct`. Riservare
+  le costanti esterne a valori derivati, combinazioni e default effettivi.
+
+- Se lo zero indica assenza, dichiarare `NomeTipo_None = 0` nell'enum e usare `none` per esprimere
+  l'assenza. Se lo zero è un valore effettivo, come `AllocMode_Alloc`, non aggiungere un enumeratore
+  per l'assenza.
+
+- `BitSet<E, U>` rappresenta un insieme di valori dell'enum `E` in un intero unsigned `U` (`u32`
+  di default). Gli enumeratori sono indici a partire da zero, non maschere. L'indice zero occupa
+  il bit meno significativo. Un indice fuori dallo storage è assente e non modifica il set.
+
+  ```
+  BitSet<AllocMode> modes = none;
+  insert(modes, AllocMode_Alloc);
+  modes = modes | bit_set(AllocMode_Free, AllocMode_Resize);
+  remove(modes, AllocMode_Free);
+  cx_assert(contains(modes, AllocMode_Alloc));
   ```
 
 ## Naming
@@ -303,12 +325,11 @@
 
 - I moduli sono minuscoli e singolari: `mem`, `trait`, `concept`, ecc.
 
-- Gli enumeratori sono prefissati con il nome del loro tipo: `AllocMode_Alloc`, `Color_Red`. Si utilizza la
-  stessa convenzione per costanti che rappresentano valori enum-like.
+- Gli enumeratori sono prefissati con il nome del loro tipo: `AllocMode_Alloc`, `Color_Red`.
 
 - Le normali costanti di modulo sono in uppercase, e.g. `DEF_ALIGN`.
 
-- Preferire abbreviazioni solo se chiare nel contesto: `alc`, `buf`, `len`, `cap`, `ptr`, `AllocFlag`, ecc.
+- Preferire abbreviazioni solo se chiare nel contesto: `alc`, `buf`, `len`, `cap`, `ptr`, `AllocMode`, ecc.
 
   Preferire nomi espliciti quando il significato non è evidente.
 
@@ -362,7 +383,7 @@
 - Mantenere compatto ciò che è semplice, in particolare espressioni booleane e loop headers.
 
 - Allineare solo elementi correlati: membri di struct, argomenti/parametri, enumeratori,
-  gruppi di costanti correlate (e.g. enum-like).
+  gruppi di costanti correlate.
 
   Non allineare variabili locali o espressioni scollegate.
 
@@ -671,7 +692,7 @@
     ```
     cx_inline
     fn mem_alloc(
-        Allocator alc, ssize size, ssize align = DEF_ALIGN, AllocFlag flags = AllocFlag_Default
+        Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
     ) noexce -> Res<mutaptr, AllocError> {
     }
     ```
@@ -686,7 +707,7 @@
         ssize      previous_allocation_size,
         ssize      requested_allocation_size,
         ssize      align                     =  DEF_ALIGN,
-        AllocFlag  flags                     =  AllocFlag_Default
+        SourceLoc  loc                       =  source_location()
     ) noexce -> Res<mutaptr, AllocError> {
     }
     ```
@@ -696,7 +717,7 @@
     ```
     template<typename E, typename S, typename Source>
     cons fn allocate_array_storage(
-        Allocator alc, Source const* source, S requested_cap, AllocFlag flags = AllocFlag_Zero
+        Allocator alc, Source const* source, S requested_cap, ssize align = DEF_ALIGN
     ) noexce -> Res<Array<E>, AllocError> with (
         PassiveType<E> && SameAs<Plain<E>, Plain<Source>>
     ) {
@@ -711,7 +732,6 @@
         Allocator      alc,
         Source const*  source,
         S              requested_cap,
-        AllocFlag      flags,
         ssize          requested_alignment,
         ssize          previous_allocation_size
     ) noexce -> Res<Array<E>, AllocError> with (
@@ -976,13 +996,13 @@
   #define none {}
   ```
 
-  Si utilizza `none` unicamente per rappresentare in modo generico l'assenza di errore. Non è una
-  costante tipizzata, bensì una empty braced-init-list che inizializza il tipo di errore previsto dal
-  contesto. Tutti i tipi di errore devono garantire che la propria value initialization rappresenti
-  l'assenza di errore (zero).
+  `none` è una empty braced-init-list che inizializza il tipo previsto dal contesto. Si utilizza in
+  inizializzazioni, assegnazioni e ritorni per esprimere l'assenza, inclusi il successo di una
+  procedura e l'insieme vuoto. Tutti i tipi di errore devono rappresentare il successo con lo zero.
 
   ```
   AllocError err = none;
+  BitSet<AllocMode> modes = none;
   ```
 
   Per verificare la presenza o meno di un errore utilizziamo `if (err)` o `if (!err)`, non `err == none`,
@@ -1229,9 +1249,12 @@
 
 - Allocazione, byte zeroing, inizializzazione, copia, relocation e deallocazione sono operazioni distinte.
 
-  Non vanno confuse o accoppiate implicitamente senza possibilità di configurazione. Preferiamo memoria
-  zeroed di default per le operazioni per cui è prevista questa semantica, ma è possibile evitare tale
-  comportamento attraverso l'apposita flag. Evitare doppi passaggi di inizializzazione inutili.
+  `AllocMode_Alloc` azzera la memoria. `AllocMode_Resize` conserva il prefisso comune e azzera solo
+  la crescita. `AllocMode_AllocNonZeroed` e `AllocMode_ResizeNonZeroed` non richiedono l'azzeramento.
+  Evitare doppi passaggi di inizializzazione inutili.
+
+- Una chiamata all'allocator richiede una singola operazione `AllocMode`. Per `AllocMode_QueryFeatures`
+  l'allocator scrive le modalità supportate nel `BitSet<AllocMode>` puntato da `old_ptr`.
 
 - Tutte le operazioni fornite dagli allocatori, salvo eccezioni necessarie all'implementazione di altre
   operazioni, lavorano sempre con allineamento, con valore di default.
@@ -1295,8 +1318,8 @@
   - `cx_delete`: rilascio dello storage sottostante una collezione, una stringa o un altro tipo per cui
     è prevista tale semantica.
 
-- Sia `cx_new` che `cx_make` prevedono di default lo zeroing della memoria allocata, disattivabile mediante
-  l'apposita allocation flag. NON si intende la value initialization di C++ degli oggetti o degli elementi.
+- `cx_new` e `cx_make` azzerano la memoria allocata. Usare `cx_new_non_zeroed` e `cx_make_non_zeroed`
+  quando non serve. NON si intende la value initialization di C++ degli oggetti o degli elementi.
 
   Nel caso di `cx_make`, disattivare lo zeroing dello storage non significa lasciare indeterminati i
   metadati della collezione, che vanno inizializzati secondo la semantica del tipo.
@@ -1351,15 +1374,18 @@
 
 ## Error handling
 
-- NON utilizziamo un tipo `ErrorCode` globale. Ogni dominio definisce il proprio tipo di errore mediante
-  `CX_DISTINCT`, con `ssize` come tipo sottostante, e le relative costanti.
+- NON utilizziamo un tipo `ErrorCode` globale nei nuovi moduli. Ogni dominio definisce il proprio
+  tipo di errore con un enum nativo.
 
   ```
-  using CX_DISTINCT(AllocError, ssize);
-  odef cons AllocError AllocError_Exhausted = 1;
-
-  using CX_DISTINCT(IOError, ssize);
-  odef cons IOError IOError_InvalidArgument = 1;
+  enum AllocError : u8
+  {
+      AllocError_None                = 0,
+      AllocError_Exhausted           = 1,
+      AllocError_InvalidPointer      = 2,
+      AllocError_InvalidArgument     = 3,
+      AllocError_ModeNotImplemented  = 4,
+  };
   ```
 
 - La numerazione degli errori è indipendente per ogni dominio. Non riservare intervalli numerici globali

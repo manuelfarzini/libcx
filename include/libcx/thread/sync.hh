@@ -44,7 +44,10 @@ fn mutex_init(Mutex& m) noexce -> ErrorCode
     ::InitializeSRWLock(&m.native);
     return none;
 #else
-    return ::pthread_mutex_init(&m.native, null) == 0 ? none : Err_OpFail;
+    if (::pthread_mutex_init(&m.native, null) != 0) {
+        return Err_OpFail;
+    }
+    return none;
 #endif
 }
 
@@ -92,7 +95,10 @@ fn rw_mutex_init(RwMutex& m) noexce -> ErrorCode
     ::InitializeSRWLock(&m.native);
     return none;
 #else
-    return ::pthread_rwlock_init(&m.native, null) == 0 ? none : Err_OpFail;
+    if (::pthread_rwlock_init(&m.native, null) != 0) {
+        return Err_OpFail;
+    }
+    return none;
 #endif
 }
 
@@ -147,7 +153,10 @@ fn cond_init(Cond& c) noexce -> ErrorCode
     ::InitializeConditionVariable(&c.native);
     return none;
 #else
-    return ::pthread_cond_init(&c.native, null) == 0 ? none : Err_OpFail;
+    if (::pthread_cond_init(&c.native, null) != 0) {
+        return Err_OpFail;
+    }
+    return none;
 #endif
 }
 

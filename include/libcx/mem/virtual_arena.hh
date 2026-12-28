@@ -101,7 +101,7 @@ fn arena_trim(VirtualArena& arena, isize keep = 0) noexce -> ErrorCode
 }
 
 fn _virtual_arena_alloc(
-    VirtualArena& arena, isize size, isize align, AllocFlag flags
+    VirtualArena& arena, isize size, isize align, isize zero_from
 ) noexce -> Res<mutaptr, ErrorCode> {
     isize off = _arena_offset(arena.buf, arena.pos, arena.reserved, size, align);
     if (off < 0) {
@@ -110,21 +110,25 @@ fn _virtual_arena_alloc(
     auto err = _virtual_arena_commit(arena, off + size)
         or_return {null, err};
     auto ptr = arena.buf + off;
-    if (flags & AllocFlag_Zero) {
-        ::memset(ptr, 0, usize(size));
+    if (zero_from < size) {
+        ::memset(ptr + zero_from, 0, usize(size - zero_from));
     }
     arena.pos = off + size;
     return {ptr, none};
 }
 
 fn _virtual_arena_proc(
-    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize old_size,
-    AllocFlag flags
+    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& arena = *cast(VirtualArena*, data);
     switch (mode) {
         case AllocMode_Alloc:
-            return _virtual_arena_alloc(arena, size, align, flags);
+        case AllocMode_AllocNonZeroed:
+            return _virtual_arena_alloc(arena, size, align, mode == AllocMode_Alloc ? 0 : size);
+        case AllocMode_QueryFeatures:
+            *cast(BitSet<AllocMode>*, old) = ARENA_ALLOC_MODES;
+            return {null, none};
+        case AllocMode_QueryInfo:
         case AllocMode_Free:
             return {null, AllocErr_InvalidMode};
         case AllocMode_FreeAll:
@@ -132,6 +136,7 @@ fn _virtual_arena_proc(
             arena.pos = 0;
             return {null, none};
         case AllocMode_Resize:
+        case AllocMode_ResizeNonZeroed:
             break;
     }
     if (size <= 0 || old_size < 0) {
@@ -145,7 +150,7 @@ fn _virtual_arena_proc(
         if (off >= 0 && size <= arena.reserved - off) {
             auto err = _virtual_arena_commit(arena, off + size)
                 or_return {old, err};
-            if (flags & AllocFlag_Zero) {
+            if (mode == AllocMode_Resize) {
                 err = mem_zero(byteptr(old) + old_size, size - old_size)
                     or_return {old, err};
             }
@@ -153,8 +158,9 @@ fn _virtual_arena_proc(
             return {old, none};
         }
     }
-    auto [ptr, err] = _virtual_arena_alloc(arena, size, align, flags)
-        or_return {old, err};
+    auto [ptr, err] = _virtual_arena_alloc(
+        arena, size, align, mode == AllocMode_Resize ? old_size : size
+    ) or_return {old, err};
     mem_copy(ptr, old, cx_min2(size, old_size));
     return {ptr, none};
 }

@@ -4,6 +4,7 @@
 #define CX_FMT_RENDER_HH
 
 #include "libcx/conf/prelude.hh"
+#include "libcx/base/bit_set.hh"
 #include "libcx/fmt/fmt.hh"
 #include "libcx/fmt/number.hh"
 #include "libcx/io/file_stream.hh"
@@ -14,18 +15,18 @@ inline namespace fmt {
 
 enum FmtFlag : u8
 {
-    FmtFlag_Left  = 1,
-    FmtFlag_Zero  = 2,
-    FmtFlag_Alt   = 4,
+    FmtFlag_Left,
+    FmtFlag_Zero,
+    FmtFlag_Alt,
 };
 
 struct FmtSpec
 {
-    isize  width;
-    i32    precision;
-    u8     flags;
-    char   sign;
-    char   verb;
+    isize                width;
+    i32                  precision;
+    BitSet<FmtFlag, u8>  flags;
+    char                 sign;
+    char                 verb;
 };
 
 struct FmtOutput
@@ -88,19 +89,21 @@ fn _number(
     char const* digits, isize n, isize zeros
 ) noexce -> b32 {
     isize pad = _padding(spec, prefix_len + n + zeros);
-    if ((spec.flags & (FmtFlag_Left | FmtFlag_Zero)) == 0 && !_repeat(out, ' ', pad)) {
+    b32 left = contains(spec.flags, FmtFlag_Left);
+    b32 zero = contains(spec.flags, FmtFlag_Zero);
+    if (!left && !zero && !_repeat(out, ' ', pad)) {
         return false;
     }
     if (prefix_len != 0 && !_emit(out, prefix, prefix_len)) {
         return false;
     }
-    if ((spec.flags & (FmtFlag_Left | FmtFlag_Zero)) == FmtFlag_Zero) {
+    if (!left && zero) {
         zeros += pad;
     }
     if (!_repeat(out, '0', zeros) || !_emit(out, digits, n)) {
         return false;
     }
-    return !(spec.flags & FmtFlag_Left) || _repeat(out, ' ', pad);
+    return !left || _repeat(out, ' ', pad);
 }
 
 // The power-of-two bases use shifts; decimal consumes two digits at a time for u64.
@@ -116,13 +119,13 @@ fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> b32
         case 'p': shift = 4; break;
         default: break;
     }
-    b32 valid = !(spec.flags & FmtFlag_Alt) || shift != 0;
+    b32 valid = !contains(spec.flags, FmtFlag_Alt) || shift != 0;
     cx_assert(valid);
     if (!valid) {
         return false;
     }
 #if CX_COMPILER_CLANG || CX_COMPILER_GCC
-    if (shift == 0 && spec.width == 0 && spec.precision < 0 && spec.flags == 0 && n <= U64_MAX) {
+    if (shift == 0 && spec.width == 0 && spec.precision < 0 && !spec.flags.bits && n <= U64_MAX) {
         auto room = writable(out.w);
         if (room.len >= 21 && out.done <= ISIZE_MAX - 21) {
             isize size = _decimal_width64(u64(n));
@@ -169,14 +172,14 @@ fn _integer(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> b32
     if (char sign = _sign(spec, negative); sign != 0) {
         prefix[prefix_len++] = sign;
     }
-    if (pointer || ((spec.flags & FmtFlag_Alt) && nonzero)) {
+    if (pointer || (contains(spec.flags, FmtFlag_Alt) && nonzero)) {
         prefix[prefix_len++] = '0';
         prefix[prefix_len++] = spec.verb == 'p' ? 'x' : spec.verb;
     }
     isize digits = end - p;
     isize zeros = spec.precision > digits ? spec.precision - digits : 0;
     if (spec.precision >= 0) {
-        spec.flags &= ~FmtFlag_Zero;
+        remove(spec.flags, FmtFlag_Zero);
     }
     return _number(out, spec, prefix, prefix_len, p, digits, zeros);
 }
@@ -185,7 +188,7 @@ inln fn _emit_real(
     FmtOutput& out, FmtSpec spec, char const* digits, isize n, b32 negative
 ) noexce -> b32 {
     if (digits[0] >= 'A') {
-        spec.flags &= ~FmtFlag_Zero;
+        remove(spec.flags, FmtFlag_Zero);
     }
     char sign = _sign(spec, negative);
     return _number(out, spec, &sign, sign != 0, digits, n, 0);
@@ -195,7 +198,7 @@ noinln fn _real_long(FmtOutput& out, FmtSpec spec, f64 real, i32 prec) noexce ->
 {
     char buf[FMT_FLOAT_CAP];
     auto [n, negative] = _float_digits(
-        real, spec.verb, prec, spec.flags & FmtFlag_Alt, buf, false
+        real, spec.verb, prec, contains(spec.flags, FmtFlag_Alt), buf, false
     );
     return _emit_real(out, spec, buf, n, negative);
 }
@@ -207,7 +210,7 @@ fn _real(FmtOutput& out, FmtSpec spec, f64 real) noexce -> b32
     if ((spec.verb == 'f' || spec.verb == 'F') && prec <= 19) {
         char buf[32];
         auto [n, negative] = _float_digits(
-            real, spec.verb, prec, spec.flags & FmtFlag_Alt, buf, true
+            real, spec.verb, prec, contains(spec.flags, FmtFlag_Alt), buf, true
         );
         if (n != 0) {
             return _emit_real(out, spec, buf, n, negative);
@@ -247,7 +250,7 @@ inln fn _encode_rune(u8* dst, Rune r) noexce -> isize
 
 inln fn _text_flags(FmtSpec spec) noexce -> b32
 {
-    return spec.sign == 0 && (spec.flags & (FmtFlag_Zero | FmtFlag_Alt)) == 0;
+    return !spec.sign && !contains(spec.flags, FmtFlag_Zero) && !contains(spec.flags, FmtFlag_Alt);
 }
 
 inln fn _ascii_prefix(u8 const* bytes, isize n) noexce -> isize
@@ -280,7 +283,7 @@ fn _text8(FmtOutput& out, FmtSpec spec, u8 const* bytes, isize n) noexce -> b32
         n = end;
         pad = _padding(spec, runes);
     }
-    if ((spec.flags & FmtFlag_Left) == 0 && !_repeat(out, ' ', pad)) {
+    if (!contains(spec.flags, FmtFlag_Left) && !_repeat(out, ' ', pad)) {
         return false;
     }
     isize start = 0;
@@ -301,7 +304,7 @@ fn _text8(FmtOutput& out, FmtSpec spec, u8 const* bytes, isize n) noexce -> b32
     if (start != n && !_emit(out, bytes + start, n - start)) {
         return false;
     }
-    return !(spec.flags & FmtFlag_Left) || _repeat(out, ' ', pad);
+    return !contains(spec.flags, FmtFlag_Left) || _repeat(out, ' ', pad);
 }
 
 fn _text16(FmtOutput& out, FmtSpec spec, str16 const& s) noexce -> b32
@@ -319,7 +322,7 @@ fn _text16(FmtOutput& out, FmtSpec spec, str16 const& s) noexce -> b32
         n = end;
         pad = _padding(spec, runes);
     }
-    if ((spec.flags & FmtFlag_Left) == 0 && !_repeat(out, ' ', pad)) {
+    if (!contains(spec.flags, FmtFlag_Left) && !_repeat(out, ' ', pad)) {
         return false;
     }
     u8 chunk[256];
@@ -335,7 +338,8 @@ fn _text16(FmtOutput& out, FmtSpec spec, str16 const& s) noexce -> b32
         used += _encode_rune(chunk + used, r);
         i += width;
     }
-    return _emit(out, chunk, used) && (!(spec.flags & FmtFlag_Left) || _repeat(out, ' ', pad));
+    return _emit(out, chunk, used) &&
+           (!contains(spec.flags, FmtFlag_Left) || _repeat(out, ' ', pad));
 }
 
 fn _rune(FmtOutput& out, FmtSpec spec, FmtUInt n, b32 negative) noexce -> b32
@@ -424,7 +428,7 @@ fn _render(FmtOutput& out, FmtSpec spec, FmtArg const& arg) noexce -> b32
             break;
         case FmtKind_Pointer:
             if ((verb == 'v' || verb == 'p') && spec.sign == 0 && spec.precision < 0 &&
-                (spec.flags & FmtFlag_Alt) == 0)
+                !contains(spec.flags, FmtFlag_Alt))
             {
                 spec.verb = 'p';
                 return _integer(out, spec, arg.value.number, false);
@@ -447,7 +451,7 @@ fn _render(FmtOutput& out, FmtSpec spec, FmtArg const& arg) noexce -> b32
         case FmtKind_CWide: {
             auto ptr = arg.value.ptr;
             if (verb == 'p' && spec.sign == 0 && spec.precision < 0 &&
-                (spec.flags & FmtFlag_Alt) == 0)
+                !contains(spec.flags, FmtFlag_Alt))
             {
                 return _integer(out, spec, FmtUInt(uptr(ptr)), false);
             }
@@ -474,7 +478,7 @@ fn _render(FmtOutput& out, FmtSpec spec, FmtArg const& arg) noexce -> b32
         }
         case FmtKind_Custom:
             if (verb == 'v' && spec.width == 0 && spec.precision < 0 && _text_flags(spec) &&
-                spec.flags == 0)
+                !spec.flags.bits)
             {
                 FmtCustomSink sink{out, none};
                 auto proxy = writer(_custom_write, &sink);
@@ -504,15 +508,15 @@ fn _parse_number(u8 const* text, isize n, isize& i, isize max) noexce -> isize
 
 fn _parse(u8 const* text, isize n, isize& i) noexce -> FmtSpec
 {
-    FmtSpec spec{0, -1, 0, 0, 0};
+    FmtSpec spec{0, -1, none, 0, 0};
     while (i < n) {
         u8 c = text[i];
         if (c == '-') {
-            spec.flags |= FmtFlag_Left;
+            insert(spec.flags, FmtFlag_Left);
         } else if (c == '0') {
-            spec.flags |= FmtFlag_Zero;
+            insert(spec.flags, FmtFlag_Zero);
         } else if (c == '#') {
-            spec.flags |= FmtFlag_Alt;
+            insert(spec.flags, FmtFlag_Alt);
         } else if (c == '+' || c == ' ') {
             if (spec.sign != '+') {
                 spec.sign = char(c);
@@ -543,7 +547,7 @@ fn _parse(u8 const* text, isize n, isize& i) noexce -> FmtSpec
 fn _format(
     FmtOutput& out, str8 const* pattern, Slice<FmtArg const> args, b32 newline
 ) noexce -> b32 {
-    cons FmtSpec plain{0, -1, 0, 0, 'v'};
+    cons FmtSpec plain{0, -1, none, 0, 'v'};
     if (pattern == null) {
         for (isize i = 0; i < args.len; ++i) {
             if ((i != 0 && !_emit(out, " ", 1)) || !_render(out, plain, args.ptr[i])) {
@@ -664,7 +668,7 @@ fn _append_bytes(mutaptr data, readptr src, isize n) noexce -> Res<isize, ErrorC
         isize old_cap = b.cap;
         isize cap = _grown_capacity(old_cap, required);
         auto [ptr, resize_err] =
-            mem_resize(b.alc, b.buf, old_cap, cap, align_of(u8), AllocFlag_None);
+            mem_resize_non_zeroed(b.alc, b.buf, old_cap, cap, align_of(u8));
         if (resize_err) {
             // Preserve the existing allocation and append only what still fits.
             b.failed = true;

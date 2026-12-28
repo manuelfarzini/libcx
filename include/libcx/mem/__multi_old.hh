@@ -251,7 +251,7 @@ ALIGNED_ALLOC(multi_aligned_alloc, SomeAllocator auto)
 {
     isize ALIGN = max(align, multi_align_of<Ts...>());
     isize SIZE = multi_size_of<Ts...>(size);
-    auto [ptr, err] = aligned_alloc(alc, SIZE, ALIGN, flags) or_return {null, err};
+    auto [ptr, err] = aligned_alloc(alc, SIZE, ALIGN, mode) or_return {null, err};
     return {ptr, err};
 }
 
@@ -262,10 +262,10 @@ ALIGNED_RESIZE(multi_aligned_resize, SomeAllocator auto)
     cx_assume(old_size <= new_size);
     isize ALIGN = max(max(old_align, new_align), multi_align_of<Ts...>());
     isize SIZE = multi_size_of<Ts...>(new_size);
-    auto [ptr, err] = aligned_alloc(alc, SIZE, ALIGN, flags & ~AllocFlags_Zero)
+    auto [ptr, err] = aligned_alloc(alc, SIZE, ALIGN, AllocMode_AllocNonZeroed)
         or_return {null, err};
     multi_mem_copy<Ts...>(ptr, new_size, old_ptr, old_size, old_size);
-    if (flags & AllocFlags_Zero) {
+    if (mode == AllocMode_Resize) {
         multi_mem_zero<Ts...>(ptr, new_size, old_size, new_size - old_size);
     }
     aligned_free(alc, old_ptr);
@@ -274,17 +274,16 @@ ALIGNED_RESIZE(multi_aligned_resize, SomeAllocator auto)
 
 /// Creates and places `num` zero-initialized objects of each type
 /// in `Ts...` at `ptr`, with proper alignment per type.
-/// Returns: `{ptr, null}` on success;
-///          `{null, err}` if `ptr == null` or `num == 0`.
+/// Returns `none` on success, an error if `ptr == null` or `num <= 0`.
 /// Layout: `[T₀[num]][padding(T₀)][T₁[num]][padding(T₁)] ... [Tₙ[num]]`.
 template<DefInitble... Ts>
 inln fn multi_init(mutaptr ptr, isize num) noexce -> ErrorCode
 {
     if (ptr == null) {
-        return Invalid_Ptr;  // XXX:(manu) error or nullopt?
+        return Err_NullPtr;
     }
     if (num <= 0) {
-        return Invalid_Arg;
+        return Err_InvalidArg;
     }
     mutaptr p = ptr;
     clos do_init = [&]<typename T>() inln_clos -> void {
@@ -295,14 +294,13 @@ inln fn multi_init(mutaptr ptr, isize num) noexce -> ErrorCode
         p = (T*) p + num;
     };
     (do_init.template operator()<Ts>(), ...);
-    return null;
+    return none;
 }
 
 /// XXX:
 /// Creates and places at most `num` objects of each type in `Ts...` from `lists...`
 /// at `ptr`, with proper alignment per type.
-/// Returns: `{ptr, null}` on success,
-///          `{null, err}` if `ptr == null`, `num == 0`, or `{list.size > num, ...}`.
+/// Returns `none` on success, `Err_NullPtr` if `ptr == null`.
 /// Requires: valid storage at `ptr` for `num` objects of each `T` in `Ts...`.
 /// @req
 /// - Lenght of the lists must match...
@@ -310,7 +308,7 @@ template<typename... Ts>
 fn multi_init_ls(mutaptr ptr, initls<Ts>... lists) noexce -> ErrorCode
 {
     if (!ptr) {
-        return Invalid_Ptr;  // XXX:(manu)
+        return Err_NullPtr;
     }
     mutaptr p = ptr;
     clos do_init = [&]<typename T>(initls<T> list) inln_clos -> void {
@@ -322,42 +320,40 @@ fn multi_init_ls(mutaptr ptr, initls<Ts>... lists) noexce -> ErrorCode
         p = (T*) p + list.size();
     };
     (do_init(lists), ...);
-    return null;
+    return none;
 }
 
 /// Allocates storage and places contiguously `num` zero-initialized objects of
 /// each type in `Ts`, with proper alignment per type.
-/// Returns: `{ptr, null}` on success;
+/// Returns: `{ptr, none}` on success;
 ///          `{null, err}` if `num == 0` or allocation fails.
 /// Layout: `[T₀[num]] [padding(T₀)] [T₁[num]] [padding(T₁)] ... [Tₙ[num]]`.
 template<SomeAllocator Alc, typename... Ts>
 fn multi_make(
     isize    num,
-    Alc&     alc    =  heap_allocator(),
-    isize    align  =  DEF_ALIGN,
-    u32      flags  =  AllocFlags_Default
+    Alc&     alc    =  HEAP_ALLOCATOR,
+    isize    align  =  DEF_ALIGN
 ) -> Res<mutaptr, ErrorCode> {
-    auto [ptr, err] = multi_aligned_alloc<Ts...>(alc, num, align, flags)
+    auto [ptr, err] = multi_aligned_alloc<Ts...>(alc, num, align)
         or_return {null, err};
-    return multi_init<Ts...>(ptr, num);
+    return {ptr, multi_init<Ts...>(ptr, num)};
 }
 
 /// Allocates and places contiguously `num` elements of each type in `Ts` given
 /// by `lists` at `ptr`, with proper alignment per type.
-/// Returns: `{ptr, null}` on success;
+/// Returns: `{ptr, none}` on success;
 ///          `{null, err}` if `num == 0`, allocation fails or `{list.size > num, ...}`.
 /// Layout: `[T₀[num]] [padding(T₀)] [T１[num]] [padding(T１)] ... [Tₙ[num]]`.
 template<SomeAllocator Alc, typename... Ts>
 fn multi_make(
     initls<Ts>... lists,
-    Alc&          alc    =  heap_allocator(),
-    isize         align  =  DEF_ALIGN,
-    u32           flags  =  AllocFlags_Default
+    Alc&          alc    =  HEAP_ALLOCATOR,
+    isize         align  =  DEF_ALIGN
 ) noexce -> Res<mutaptr, ErrorCode> {
     // TODO:(manu) checks
-    auto [ptr, err] = multi_aligned_alloc<Ts...>(alc, va_size(Ts), align, flags)
+    auto [ptr, err] = multi_aligned_alloc<Ts...>(alc, va_size(Ts), align)
         or_return {null, err};
-    return multi_init_ls<Ts...>(ptr, lists...);
+    return {ptr, multi_init_ls<Ts...>(ptr, lists...)};
 }
 
 /// Computes the begin pointers of each `[Ts[new_num]]` block inside `ptr`.
@@ -420,7 +416,7 @@ inln cons fn _multi_bind_arr(mutaptr ptr, isize new_num) -> StaticArray<mutaptr,
 //     auto [ptr, err] = make_multi<i32, char, f64>(
 //         3, {1, 2, 3}, {'a', 'b', 'c'}, {1.11, 2.22, 3.33}
 //     );
-//     if (err != null) {
+//     if (err) {
 //         return;
 //     }
 //
@@ -486,7 +482,7 @@ inln cons fn _multi_bind_arr(mutaptr ptr, isize new_num) -> StaticArray<mutaptr,
 //   ((tmp = align_up<Ts>(tmp),
 //     tmp = unfold__init_multi<Ts>(num, tmp, els)),
 //    ...);
-//   return {ptr, null};
+//   return {ptr, none};
 // }
 
 ////////////////////////////////////////////

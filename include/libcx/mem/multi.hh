@@ -284,6 +284,14 @@ inln fn _multi_assert_capacity(isize cap) noexce -> void
     cx_unused(multi_size_of<Ts...>(cap));
 }
 
+template<PassiveType... Ts>
+inln fn _multi_mem_alloc(
+    Allocator a, isize cap, AllocMode mode
+) noexce -> Res<mutaptr, ErrorCode> {
+    _multi_assert_capacity<Ts...>(cap);
+    return _mem_alloc(a, mode, multi_size_of<Ts...>(cap), multi_align_of<Ts...>());
+}
+
 /**
     Allocates one aligned block containing `cap` elements per row.
     @par
@@ -291,7 +299,6 @@ inln fn _multi_assert_capacity(isize cap) noexce -> void
     @arg
     - `a`: the allocator that owns the shared block.
     - `cap`: the capacity of each row.
-    - `flags`: the allocation options.
     @req
     - `cap` is positive.
     - The combined layout size is representable by `isize`.
@@ -300,13 +307,15 @@ inln fn _multi_assert_capacity(isize cap) noexce -> void
     - `null, err` if allocation fails.
 **/
 template<PassiveType... Ts>
-inln fn multi_mem_alloc(
-    Allocator  a,
-    isize      cap,
-    AllocFlag  flags  = AllocFlag_Default
-) noexce -> Res<mutaptr, ErrorCode> {
-    _multi_assert_capacity<Ts...>(cap);
-    return mem_alloc(a, multi_size_of<Ts...>(cap), multi_align_of<Ts...>(), flags);
+inln fn multi_mem_alloc(Allocator a, isize cap) noexce -> Res<mutaptr, ErrorCode>
+{
+    return _multi_mem_alloc<Ts...>(a, cap, AllocMode_Alloc);
+}
+
+template<PassiveType... Ts>
+inln fn multi_mem_alloc_non_zeroed(Allocator a, isize cap) noexce -> Res<mutaptr, ErrorCode>
+{
+    return _multi_mem_alloc<Ts...>(a, cap, AllocMode_AllocNonZeroed);
 }
 
 /**
@@ -319,7 +328,6 @@ inln fn multi_mem_alloc(
     - `old_cap`: the existing capacity of each row.
     - `new_cap`: the requested capacity of each row.
     - `len`: the number of live values to preserve in each row.
-    - `flags`: the options for initializing added storage.
     @req
     - The combined layouts are representable by `isize`.
     @ret
@@ -327,17 +335,10 @@ inln fn multi_mem_alloc(
     - `ptr, err` if resize fails.
     - `ptr, Err_InvalidArg` if `new_cap` is non-positive or `len` is outside
       `[0, old_cap]` or exceeds `new_cap`.
-    @inf
-    - Newly added values are zeroed when `AllocFlag_Zero` is set.
 **/
 template<PassiveType... Ts>
-inln fn multi_mem_resize(
-    Allocator  a,
-    mutaptr    ptr,
-    isize      old_cap,
-    isize      new_cap,
-    isize      len,
-    AllocFlag  flags  = AllocFlag_None
+inln fn multi_mem_resize_non_zeroed(
+    Allocator a, mutaptr ptr, isize old_cap, isize new_cap, isize len
 ) noexce -> Res<mutaptr, ErrorCode> {
     if (new_cap <= 0 || len < 0 || len > old_cap || len > new_cap) {
         return {ptr, Err_InvalidArg};
@@ -347,15 +348,15 @@ inln fn multi_mem_resize(
         _multi_assert_capacity<Ts...>(old_cap);
     }
     if (ptr == null) {
-        return multi_mem_alloc<Ts...>(a, new_cap, flags);
+        return multi_mem_alloc_non_zeroed<Ts...>(a, new_cap);
     }
     b32 compact = new_cap < old_cap;
     if (compact) {
         _multi_relayout<Ts...>(ptr, old_cap, new_cap, len);
     }
-    auto [buf, err] = mem_resize(
+    auto [buf, err] = mem_resize_non_zeroed(
         a, ptr, multi_size_of<Ts...>(old_cap), multi_size_of<Ts...>(new_cap),
-        multi_align_of<Ts...>(), AllocFlag_None
+        multi_align_of<Ts...>()
     ) or_else {
         if (compact) {
             _multi_relayout<Ts...>(ptr, new_cap, old_cap, len);
@@ -365,7 +366,17 @@ inln fn multi_mem_resize(
     if (!compact && new_cap != old_cap) {
         _multi_relayout<Ts...>(buf, old_cap, new_cap, len);
     }
-    if ((flags & AllocFlag_Zero) && new_cap > len) {
+    return {buf, none};
+}
+
+/** Zeroes the new tail of each row after moving the live values to their new offsets. **/
+template<PassiveType... Ts>
+inln fn multi_mem_resize(
+    Allocator a, mutaptr ptr, isize old_cap, isize new_cap, isize len
+) noexce -> Res<mutaptr, ErrorCode> {
+    auto [buf, err] = multi_mem_resize_non_zeroed<Ts...>(a, ptr, old_cap, new_cap, len)
+      or_return {ptr, err};
+    if (new_cap > len) {
         multi_mem_zero<Ts...>(buf, new_cap, len, new_cap - len);
     }
     return {buf, none};
@@ -384,7 +395,7 @@ CX_TEST_DEFINE(mem_multi_basic)
     auto rows = multi_bind<i32, f64>(ptr, 2);
     get<0>(rows)[0] = 42;
     get<1>(rows)[0] = 3.5;
-    auto [buf, resize_err] = multi_mem_resize<i32, f64>(a, ptr, 2, 8, 2);
+    auto [buf, resize_err] = multi_mem_resize_non_zeroed<i32, f64>(a, ptr, 2, 8, 2);
     cx_assert_hard(!resize_err, "Resize failed");
     rows = multi_bind<i32, f64>(buf, 8);
     cx_assert_hard(get<0>(rows)[0] == 42 && get<1>(rows)[0] == 3.5, "Live data changed");

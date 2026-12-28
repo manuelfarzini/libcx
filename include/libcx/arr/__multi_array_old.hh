@@ -127,13 +127,13 @@ fn get_elm(SomeMultiArrayOld auto& arr, isize col) -> TypeAt<Row, typename types
     - `arr`: the multi-array.
     - `wanted_cap`: the requested capacity.
     @ret
-    - The generated `ErrorCode` if any, `null` otherwise.
+    - The generated `ErrorCode` if any, `none` otherwise.
 **/
 template<PlainPassiveType... Ts>
 fn reserve(MultiArray<HeapAllocator, Ts...>& arr, isize wanted_cap) -> ErrorCode
 {
     if (wanted_cap <= arr.cap) {
-        return null;
+        return none;
     }
     return resize(arr, wanted_cap);
 }
@@ -144,7 +144,7 @@ fn reserve(MultiArray<HeapAllocator, Ts...>& arr, isize wanted_cap) -> ErrorCode
     - `arr`: the multi-array.
     - `req_len`: the requested logical length.
     @ret
-    - The generated `ErrorCode` if any, `null` otherwise.
+    - The generated `ErrorCode` if any, `none` otherwise.
     @nota
     - The capacity grows by repeated doubling.
 **/
@@ -152,7 +152,7 @@ template<PlainPassiveType... Ts>
 fn ensure_capacity(MultiArray<HeapAllocator, Ts...>& arr, isize req_len) -> ErrorCode
 {
     if (req_len <= arr.cap) {
-        return null;
+        return none;
     }
     isize new_cap = arr.cap == 0 ? 8 : arr.cap;
     while (new_cap < req_len) {
@@ -167,9 +167,8 @@ fn ensure_capacity(MultiArray<HeapAllocator, Ts...>& arr, isize req_len) -> Erro
     - `arr`: the multi-array to initialize.
     - `new_cap`: the allocated capacity per row.
     - `align`: the minimum requested allocation alignment.
-    - `flags`: the allocation flags.
     @ret
-    - The generated `ErrorCode` if any, `null` otherwise.
+    - The generated `ErrorCode` if any, `none` otherwise.
     @nota
     - Binds each typed row pointer inside `arr.ptrs`.
     - Resets `len` to `0` and sets `cap` to `new_cap`.
@@ -177,14 +176,13 @@ fn ensure_capacity(MultiArray<HeapAllocator, Ts...>& arr, isize req_len) -> Erro
 template<PlainPassiveType... Ts>
 fn alloc(
     MultiArray<HeapAllocator, Ts...>&  arr,
-    isize                       new_cap,
-    isize                       align    =  DEF_ALIGN,
-    u32                         flags    =  AllocFlags_Default
+    isize                              new_cap,
+    isize                              align    =  DEF_ALIGN
 ) -> ErrorCode {
     isize ALIGN = max(align, multi_align_of<Ts...>());
     isize SIZE  = multi_size_of<Ts...>(new_cap);
 
-    auto [ptr, err] = aligned_alloc(arr.alc, SIZE, ALIGN, flags) or_return err;
+    auto [ptr, err] = aligned_alloc(arr.alc, SIZE, ALIGN) or_return err;
 
     mutaptr p = ptr;
     clos bind_one = [&]<isize I, typename T>() inln_clos -> void {
@@ -200,7 +198,7 @@ fn alloc(
 
     arr.len = 0;
     arr.cap = new_cap;
-    return null;
+    return none;
 }
 
 /**
@@ -209,23 +207,21 @@ fn alloc(
     - `arr`: the multi-array to resize.
     - `new_cap`: the new allocated capacity per row.
     - `align`: the minimum requested allocation alignment.
-    - `flags`: the allocation flags.
     @ret
-    - The generated `ErrorCode` if any, `null` otherwise.
+    - The generated `ErrorCode` if any, `none` otherwise.
     @pre
     - `new_cap` is greater than or equal to `arr.cap`.
     - `new_cap` is greater than or equal to `arr.len`.
     @nota
     - Copies the previous `len` elements for each row.
     - Rebinds each typed row pointer inside `arr.ptrs`.
-    - Zeroes the newly allocated tail when `AllocFlags_Zero` is set.
+    - Zeroes the newly allocated tail.
 **/
 template<PlainPassiveType... Ts>
 fn resize(
     MultiArray<HeapAllocator, Ts...>&  arr,
-    isize                       new_cap,
-    isize                       align    =  DEF_ALIGN,
-    u32                         flags    =  AllocFlags_Default
+    isize                              new_cap,
+    isize                              align    =  DEF_ALIGN
 ) -> ErrorCode {
     cx_assume(arr.cap <= new_cap);
     cx_assume(arr.len <= new_cap);
@@ -235,7 +231,7 @@ fn resize(
     isize old_len = arr.len;
     isize ALIGN = max(align, multi_align_of<Ts...>());
     isize SIZE  = multi_size_of<Ts...>(new_cap);
-    auto [ptr, err] = aligned_alloc(arr.alc, SIZE, ALIGN, flags & ~AllocFlags_Zero)
+    auto [ptr, err] = aligned_alloc(arr.alc, SIZE, ALIGN, AllocMode_AllocNonZeroed)
         or_return err;
 
     mutaptr p = ptr;
@@ -247,9 +243,7 @@ fn resize(
         if (old_len > 0) {
             mem_copy(dst, src, old_len);
         }
-        if (flags & AllocFlags_Zero) {
-            mem_zero(dst + old_len, (new_cap - old_len) * size_of(T));
-        }
+        mem_zero(dst + old_len, (new_cap - old_len) * size_of(T));
         p = dst + new_cap;
     };
 
@@ -266,7 +260,7 @@ fn resize(
     @arg
     - `arr`: the multi-array to release.
     @ret
-    - The generated `ErrorCode` if any, `null` otherwise.
+    - The generated `ErrorCode` if any, `none` otherwise.
     @nota
     - Clears all typed row pointers and resets length/capacity.
 **/
@@ -286,7 +280,7 @@ fn free(MultiArray<HeapAllocator, Ts...>& arr) -> ErrorCode
 
     arr.len = 0;
     arr.cap = 0;
-    return null;
+    return none;
 }
 
 /**
@@ -295,7 +289,7 @@ fn free(MultiArray<HeapAllocator, Ts...>& arr) -> ErrorCode
     - `arr`: the multi-array.
     - `els`: one element for each row.
     @ret
-    - The generated `ErrorCode` if any, `null` otherwise.
+    - The generated `ErrorCode` if any, `none` otherwise.
 **/
 template<SomeMultiArrayOld Arr, typename... Ts>
 fn append(Arr& arr, Ts&&... els) -> ErrorCode
@@ -312,7 +306,7 @@ fn append(Arr& arr, Ts&&... els) -> ErrorCode
     }(index_seq_va<Ts...>{});
 
     arr.len += 1;
-    return null;
+    return none;
 }
 
 ////////////////////////////////////////////
@@ -329,24 +323,24 @@ CX_TEST_DEFINE(multi_array_base)
     Arr arr{};
 
     ErrorCode err = alloc(arr, 2);
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 0);
     assert(arr.cap == 2);
     assert(get<0>(arr.ptrs) != null);
     assert(get<1>(arr.ptrs) != null);
 
     err = append(arr, i32(10), f64(1.5));
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 1);
     assert(arr.cap == 2);
 
     err = append(arr, i32(20), f64(2.5));
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 2);
     assert(arr.cap == 2);
 
     err = append(arr, i32(30), f64(3.5));
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 3);
     assert(arr.cap >= 3);
 
@@ -377,7 +371,7 @@ CX_TEST_DEFINE(multi_array_base)
     assert(get_elm<1>(arr, 1) == f64(33.5));
 
     err = free(arr);
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 0);
     assert(arr.cap == 0);
     assert(get<0>(arr.ptrs) == null);
@@ -392,7 +386,7 @@ CX_TEST_DEFINE(multi_array_runtime_ptr)
     Arr arr{};
 
     ErrorCode err = alloc(arr, 1);
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 0);
     assert(arr.cap == 1);
     assert(get<0>(arr.ptrs) != null);
@@ -400,12 +394,12 @@ CX_TEST_DEFINE(multi_array_runtime_ptr)
     assert(get<2>(arr.ptrs) != null);
 
     err = append(arr, i32(10), f64(1.5), u8(1));
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 1);
     assert(arr.cap == 1);
 
     err = append(arr, i32(20), f64(2.5), u8(2));
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 2);
     assert(arr.cap >= 2);
 
@@ -441,7 +435,7 @@ CX_TEST_DEFINE(multi_array_runtime_ptr)
     assert(get_elm<2>(arr, 1) == u8(22));
 
     err = reserve(arr, 16);
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 2);
     assert(arr.cap >= 16);
 
@@ -464,7 +458,7 @@ CX_TEST_DEFINE(multi_array_runtime_ptr)
     assert(get_elm_ptr(arr, 3, 0) == null);
 
     err = free(arr);
-    assert(err == null);
+    assert(!err);
     assert(arr.len == 0);
     assert(arr.cap == 0);
     assert(get<0>(arr.ptrs) == null);

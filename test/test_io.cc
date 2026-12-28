@@ -94,7 +94,7 @@ intern fn native_file(TestState& state) noexce -> void
         char buf[2];
         auto [n, read_err] = read(io, in, buf, sizeof(buf));
         CX_CHECK(state, !read_err && n == 2 && buf[0] == 'X' && buf[1] == 'Y');
-        CX_CHECK(state, write_at(io, in, "z", 1, 0).e1 != none);
+        CX_CHECK(state, write_at(io, in, "z", 1, 0).e1);
         auto after_error = tell(io, in);
         CX_CHECK(state, !after_error.e1 && after_error.e0 == 2);
     }
@@ -451,7 +451,10 @@ intern fn push_bytes(mutaptr data, readptr src, isize size) noexce -> Res<isize,
         mem_move(p.output + p.len, src, n);
     }
     p.len += n;
-    return {n, p.calls == p.fail_call ? IoErr_WouldBlock : none};
+    if (p.calls == p.fail_call) {
+        return {n, IoErr_WouldBlock};
+    }
+    return {n, none};
 }
 
 intern fn buffered_write(TestState& state) noexce -> void

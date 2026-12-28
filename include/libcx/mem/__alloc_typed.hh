@@ -5,6 +5,7 @@
 
 #include "libcx/conf/type.hh"
 #include "libcx/conf/prelude.hh"
+#include "libcx/base/alloc_mode.hh"
 #include "libcx/trait/types.hh"
 #include "libcx/concept/lifetime.hh"
 #include "libcx/mem/common.hh"
@@ -14,17 +15,14 @@
 namespace cx {
 inline namespace mem {
 
-odef cons u32 AllocFlags_None     = 0;
-odef cons u32 AllocFlags_Zero     = BIT<0>;
-odef cons u32 AllocFlags_Default  = AllocFlags_Zero;
 // Allocator contract
 
 template<typename Alc> concept SomeAllocator = requires(Alc& alc, mutaptr old_ptr, isize old_size, isize new_size,
-                                 isize old_align, isize new_align, u32 flags) {
-    { aligned_alloc(alc, new_size, new_align, flags) } noexce -> SameAs<Res<mutaptr, ErrorCode>>;
+                                 isize old_align, isize new_align) {
+    { aligned_alloc(alc, new_size, new_align) } noexce -> SameAs<Res<mutaptr, ErrorCode>>;
 
     {
-        aligned_resize(alc, old_ptr, new_size, old_size, new_align, old_align, flags)
+        aligned_resize(alc, old_ptr, old_size, new_size, old_align, new_align)
     } noexce -> SameAs<Res<mutaptr, ErrorCode>>;
 
     { aligned_free(alc, old_ptr) } noexce -> SameAs<ErrorCode>;
@@ -35,27 +33,27 @@ template<typename Alc> concept SomeAllocator = requires(Alc& alc, mutaptr old_pt
 
 // Static allocator interface.
 
-#define ALIGNED_ALLOC(name, Alc)                                                                \
-    cons fn name(Alc& alc, isize size, isize align = DEF_ALIGN, u32 flags = AllocFlags_Default) \
-        noexce -> Res<mutaptr, ErrorCode>
+#define ALIGNED_ALLOC(name, Alc)                                 \
+    cons fn name(Alc& alc, isize size, isize align = DEF_ALIGN, \
+                 AllocMode mode = AllocMode_Alloc) noexce -> Res<mutaptr, ErrorCode>
 
 #define ALIGNED_RESIZE(name, Alc)                                           \
     cons fn name(Alc& alc, mutaptr old_ptr, isize old_size, isize new_size, \
                  isize old_align = DEF_ALIGN, isize new_align = DEF_ALIGN,  \
-                 u32 flags = AllocFlags_Default) noexce -> Res<mutaptr, ErrorCode>
+                 AllocMode mode = AllocMode_Resize) noexce -> Res<mutaptr, ErrorCode>
 
 #define ALIGNED_FREE(name, Alc) cons fn name(Alc& alc, mutaptr ptr) noexce -> ErrorCode
 
 // Runtime allocator interface.
 
-#define ALIGNED_ALLOC_VIEW(name)                                                              \
-    fn name(mutaptr alc, isize size, isize align = DEF_ALIGN, u32 flags = AllocFlags_Default) \
-        noexce -> Res<mutaptr, ErrorCode>
+#define ALIGNED_ALLOC_VIEW(name)                               \
+    fn name(mutaptr alc, isize size, isize align = DEF_ALIGN, \
+            AllocMode mode = AllocMode_Alloc) noexce -> Res<mutaptr, ErrorCode>
 
 #define ALIGNED_RESIZE_VIEW(name)                                         \
     fn name(mutaptr alc, mutaptr old_ptr, isize old_size, isize new_size, \
             isize old_align = DEF_ALIGN, isize new_align = DEF_ALIGN,     \
-            u32 flags = AllocFlags_Default) noexce -> Res<mutaptr, ErrorCode>
+            AllocMode mode = AllocMode_Resize) noexce -> Res<mutaptr, ErrorCode>
 
 #define ALIGNED_FREE_VIEW(name) fn name(mutaptr alc, mutaptr ptr) noexce -> ErrorCode
 // Allocator view runtime adapter
@@ -64,11 +62,11 @@ template<typename Alc> concept SomeAllocator = requires(Alc& alc, mutaptr old_pt
 
 using AlignedFreeView = proc(mutaptr data, mutaptr ptr) noexce -> ErrorCode;
 
-using AlignedAllocView = proc(mutaptr data, isize size, isize align, u32 flags) noexce
+using AlignedAllocView = proc(mutaptr data, isize size, isize align, AllocMode mode) noexce
     -> Res<mutaptr, ErrorCode>;
 
-using AlignedResizeView = proc(mutaptr data, mutaptr old_ptr, isize new_size, isize old_size,
-                               isize new_align, isize old_align, u32 flags) noexce
+using AlignedResizeView = proc(mutaptr data, mutaptr old_ptr, isize old_size, isize new_size,
+                               isize old_align, isize new_align, AllocMode mode) noexce
     -> Res<mutaptr, ErrorCode>;
 
 //  fn DoSomethingHuge(Alc: allocator_view_t) -> error_code_t;
@@ -84,32 +82,33 @@ struct AllocatorView
 template<SomeAllocator Alc>
 ALIGNED_ALLOC_VIEW(aligned_alloc_view)
 {
-    return aligned_alloc(cast(Alc*, alc)->data, size, align, flags);
+    return aligned_alloc(*cast(Alc*, alc), size, align, mode);
 }
 
 template<SomeAllocator Alc>
 ALIGNED_RESIZE_VIEW(aligned_resize_view)
 {
-    return aligned_resize(cast(Alc*, alc)->data, old_ptr, old_size, new_size, old_align, new_align,
-                          flags);
+    return aligned_resize(
+        *cast(Alc*, alc), old_ptr, old_size, new_size, old_align, new_align, mode
+    );
 }
 
 template<SomeAllocator Alc>
 ALIGNED_FREE_VIEW(aligned_free_view)
 {
-    return aligned_free(cast(Alc*, alc)->data, ptr);
+    return aligned_free(*cast(Alc*, alc), ptr);
 }
 
 // Allocator view dispatcher.
 
 ALIGNED_ALLOC(aligned_alloc, AllocatorView)
 {
-    return alc.alloc(alc.data, size, align, flags);
+    return alc.alloc(alc.data, size, align, mode);
 }
 
 ALIGNED_RESIZE(aligned_resize, AllocatorView)
 {
-    return alc.resize(alc.data, old_ptr, new_size, old_size, new_align, old_align, flags);
+    return alc.resize(alc.data, old_ptr, old_size, new_size, old_align, new_align, mode);
 }
 
 ALIGNED_FREE(aligned_free, AllocatorView)
@@ -128,34 +127,7 @@ nodisc fn allocator_view(Alc& alc) noexce -> AllocatorView
 struct HeapAllocator
 {};
 
-glob HeapAllocator HEAP_ALLOCATOR{};
-comp fn heap_allocator() noexce -> HeapAllocator&
-{
-    return HEAP_ALLOCATOR;
-}
-
-cons fn heap_alloc(isize size, b32 flags = AllocFlags_Default) noexce -> mutaptr
-{
-    if (size <= 0) {
-        return null;
-    }
-
-    if (flags & AllocFlags_Zero) {
-        return ::calloc(1, size);
-    } else {
-        return ::malloc(size);
-    }
-}
-
-cons fn heap_resize(mutaptr ptr, isize new_size) noexce -> mutaptr
-{
-    return ::realloc(ptr, new_size);
-}
-
-cons fn heap_free(mutaptr ptr) noexce -> void
-{
-    return ::free(ptr);
-}
+odef HeapAllocator HEAP_ALLOCATOR{};
 
 ALIGNED_FREE(aligned_free, HeapAllocator)
 {
@@ -175,25 +147,25 @@ ALIGNED_ALLOC(aligned_alloc, HeapAllocator)
     // - What if size < 0? Should I implement some logic?
     cx_unused(alc);
     if (size <= 0) {
-        return {null, Invalid_Arg};
+        return {null, Err_InvalidArg};
     }
     if (align < DEF_ALIGN) {
         align = DEF_ALIGN;
     }
     // assert(is_power_of_two(align) && "`align` must be a power of 2");
 
+    if (align - 1 > ISIZE_MAX - PTR_SIZE - size) {
+        return {null, AllocErr_Exhausted};
+    }
     isize space = PTR_SIZE + (align - 1) + size;
-    mutaptr alloced_mem = heap_alloc(space, flags);
+    mutaptr alloced_mem = mode == AllocMode_Alloc ? ::calloc(1, usize(space)) :
+                                                  ::malloc(usize(space));
     if (alloced_mem == null) {
-        return {null, Alloc_Exhausted};
+        return {null, AllocErr_Exhausted};
     }
 
     mutaptr aligned_mem = align_up(ptr_add(alloced_mem, PTR_SIZE), align);
     (cast(void**, aligned_mem))[-1] = alloced_mem;
-
-    if (flags & AllocFlags_Zero) {
-        mem_zero(aligned_mem, size);
-    }
 
     return {aligned_mem, none};
 }
@@ -201,60 +173,32 @@ ALIGNED_ALLOC(aligned_alloc, HeapAllocator)
 /**
     @ret
     - `[new_ptr, none]` on success
-    - otherwise `panic`
+    - An error on failure, leaving the previous allocation live.
 **/
 ALIGNED_RESIZE(aligned_resize, HeapAllocator)
 {
     if (new_size <= 0) {
         aligned_free(alc, old_ptr);
-        return {null, null};
+        return {null, none};
     }
 
     if (old_ptr == null) {
-        return aligned_alloc(alc, new_size, new_align, flags);
+        auto op = mode == AllocMode_Resize ? AllocMode_Alloc : AllocMode_AllocNonZeroed;
+        return aligned_alloc(alc, new_size, new_align, op);
     }
 
-    if (new_align < DEF_ALIGN) {
-        new_align = DEF_ALIGN;
+    if (new_size == old_size && new_align <= old_align) {
+        return {old_ptr, none};
     }
-    // cx_assert(is_power_of_two(new_align) && "`new_align` must be a power of 2");
-
-    mutaptr alloced_mem = null;
-    mutaptr aligned_mem = null;
-    b32 force_copy = old_align > DEF_ALIGN || new_align > DEF_ALIGN;
-    isize space = PTR_SIZE + (new_align - 1) + new_size;
-
-    if (force_copy) {
-        alloced_mem = heap_alloc(space, AllocFlags_None);
-        if (alloced_mem == null) {
-            return {null, Alloc_Exhausted};
-        }
-        aligned_mem = align_up(ptr_add(alloced_mem, PTR_SIZE), new_align);
-        (cast(void**, aligned_mem))[-1] = alloced_mem;
-        mem_copy(aligned_mem, old_ptr, cx_min2(old_size, new_size));
-        aligned_free(alc, old_ptr);
-
-    } else {
-        mutaptr base_ptr = cast(void**, old_ptr)[-1];
-        alloced_mem = heap_resize(base_ptr, space);
-        if (alloced_mem == null) {
-            return {null, Alloc_Exhausted};
-        }
-        aligned_mem = align_up(ptr_add(alloced_mem, PTR_SIZE), new_align);
-        (cast(void**, aligned_mem))[-1] = alloced_mem;
+    // The aligned payload can change offset when the underlying block moves.
+    auto [ptr, err] = aligned_alloc(alc, new_size, new_align, AllocMode_AllocNonZeroed)
+        or_return {null, err};
+    mem_copy(ptr, old_ptr, cx_min2(old_size, new_size));
+    if (mode == AllocMode_Resize && new_size > old_size) {
+        mem_zero(ptr_add(ptr, old_size), new_size - old_size);
     }
-
-    if ((flags & AllocFlags_Zero) && (new_size > old_size)) {
-        // NOTE:(manu)
-        // actually using std malloc and realloc, not os specific primitives, so
-        // the new_region should be zeroed in windows too
-        mutaptr new_region = ptr_add(aligned_mem, old_size);
-        // NOTE:(manu)
-        // if not dealing with vm paging plain mem_zero is faster than conditional
-        mem_zero(new_region, new_size - old_size);
-    }
-
-    return {aligned_mem, none};
+    aligned_free(alc, old_ptr);
+    return {ptr, none};
 }
 
 template<PassiveType T>
@@ -281,13 +225,12 @@ static_assert(size_of(ArenaAllocator) == PTR_SIZE);
 
 cons fn arena_init(Arena& arena, isize cap) noexce -> ErrorCode
 {
-    auto [ptr, err] =
-        aligned_alloc(heap_allocator(), cap, DEF_ALIGN, AllocFlags_Default) or_return err;
+    auto [ptr, err] = aligned_alloc(HEAP_ALLOCATOR, cap, DEF_ALIGN) or_return err;
     arena.data = byteptr(ptr);
     arena.data_cap = cap;
     arena.curr_off = 0;
     arena.prev_off = 0;
-    return Error_None;
+    return none;
 }
 
 cons fn arena_allocator(Arena& arena) -> ArenaAllocator
@@ -299,7 +242,7 @@ ALIGNED_FREE(aligned_free, ArenaAllocator)
 {
     cx_unused(alc);
     cx_unused(ptr);
-    return Alloc_InvalidMode;
+    return AllocErr_InvalidMode;
 }
 
 // NOTE:(manu) Actually super basic version, should implement virtual mem allocator too.
@@ -311,12 +254,12 @@ ALIGNED_ALLOC(aligned_alloc, ArenaAllocator)
         mutaptr ptr = ptr_add(alc.arena.data, off);
         alc.arena.prev_off = off;
         alc.arena.curr_off = off + size;
-        if (flags & AllocFlags_Zero) {
+        if (mode == AllocMode_Alloc) {
             mem_zero(ptr, size);
         }
         return {ptr, none};
     }
-    return {null, Alloc_Exhausted};
+    return {null, AllocErr_Exhausted};
 }
 
 static_assert(SomeAllocator<HeapAllocator>);

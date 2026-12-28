@@ -13,30 +13,29 @@ struct AllocProbe
     isize     extent;
     isize     align;
     b32       fail_free;
-    AllocFlag flags;
+    AllocMode mode;
 };
 
 intern fn probe_alloc(
-    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize extent,
-    AllocFlag flags
+    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize extent
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& probe = *cast(AllocProbe*, data);
     if (mode == AllocMode_Free) {
         if (probe.fail_free) {
             return {null, Err_OpFail};
         }
-        if (align != 0 || size != 0 || flags != AllocFlag_None) {
+        if (align != 0 || size != 0) {
             return {null, Err_InvalidArg};
         }
         probe.extent = extent;
         --probe.live;
-    } else if (mode == AllocMode_Alloc) {
+    } else if (mode == AllocMode_Alloc || mode == AllocMode_AllocNonZeroed) {
         ++probe.live;
         probe.align = align;
-        probe.flags = flags;
+        probe.mode = mode;
     }
     auto a = default_allocator();
-    return a.call(a.data, mode, size, align, old, extent, flags);
+    return a.call(a.data, mode, size, align, old, extent);
 }
 
 struct AlignedValue
@@ -50,12 +49,12 @@ intern fn typed_allocation(TestState& test) noexce -> void
     Allocator a{probe_alloc, &probe};
     auto [ptr, err] = cx_new<AlignedValue>(a);
     CX_REQUIRE(test, !err && uptr(ptr) % 128 == 0 && probe.align == 128);
-    CX_CHECK(test, probe.flags == AllocFlag_Zero && ptr->value == 0);
+    CX_CHECK(test, probe.mode == AllocMode_Alloc && ptr->value == 0);
     init_value<AlignedValue>(ptr, 1);
     CX_CHECK(test, ptr->value == 42 && !cx_free(ptr, a) && probe.extent == 0);
 
-    auto [items, slice_err] = cx_make<Slice<AlignedValue>>(2, a, AllocFlag_None);
-    CX_REQUIRE(test, !slice_err && items.len == 2 && probe.flags == AllocFlag_None);
+    auto [items, slice_err] = cx_make_non_zeroed<Slice<AlignedValue>>(2, a);
+    CX_REQUIRE(test, !slice_err && items.len == 2 && probe.mode == AllocMode_AllocNonZeroed);
     init_args<AlignedValue>(items.ptr, items.len, 17);
     CX_CHECK(test, items[1].value == 17);
     CX_CHECK(test, !cx_delete(items, a) && probe.extent == 2 * size_of(AlignedValue));
@@ -101,7 +100,7 @@ intern fn arena_checkpoints(TestState& test) noexce -> void
     CX_CHECK(test, fixed.pos == 20 && fixed.temps == 1);
     CX_REQUIRE(test, !arena_temp_end(outer));
     CX_CHECK(test, fixed.pos == 0 && fixed.temps == 0);
-    auto [same, same_err] = mem_alloc(a, 8, 64, AllocFlag_None);
+    auto [same, same_err] = mem_alloc_non_zeroed(a, 8, 64);
     CX_CHECK(test, !same_err && same == ptr && byteptr(same)[0] == 7);
     arena_deinit(fixed);
 
@@ -142,7 +141,10 @@ intern fn virtual_memory(TestState& test) noexce -> void
         auto bytes = byteptr(ptr);
         bytes[0] = 99;
         bytes[page] = 17;
-        CX_REQUIRE(test, !vm_protect(ptr, page, VmProtect_Read) && bytes[0] == 99);
+        CX_REQUIRE(test, !vm_protect(ptr, page, none));
+        CX_REQUIRE(test, !vm_protect(ptr, page, bit_set(VmProtect_Read)) && bytes[0] == 99);
+        CX_REQUIRE(test, !vm_protect(ptr, page, bit_set(VmProtect_Read, VmProtect_Write)));
+        bytes[0] = 77;
         CX_REQUIRE(test, !vm_decommit(ptr, page) && !vm_commit(ptr, page));
         CX_CHECK(test, bytes[0] == 0 && bytes[page] == 17);
     }
@@ -163,7 +165,7 @@ intern fn virtual_memory(TestState& test) noexce -> void
     CX_CHECK(test, rejected == null && reject_err == AllocErr_Exhausted);
     CX_REQUIRE(test, !arena_temp_end(temp) && !arena_trim(arena));
     CX_CHECK(test, arena.pos == 7 && arena.committed == page && byteptr(first)[0] == 4);
-    auto [again, again_err] = mem_alloc(a, 2 * page, page, AllocFlag_None);
+    auto [again, again_err] = mem_alloc_non_zeroed(a, 2 * page, page);
     CX_CHECK(test, !again_err && again == large && byteptr(again)[0] == 0);
 }
 

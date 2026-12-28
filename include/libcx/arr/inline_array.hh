@@ -467,29 +467,35 @@ inln fn copy(Arr& arr, Slice<E> src) noexce -> isize with same_as<ElemIn<Arr> co
     @arg
     - `arr`: the array to resize.
     - `new_len`: the requested logical length.
-    - `flags`: whether newly exposed elements are zeroed.
     @ret
     - `none` if the length is changed.
     - `Err_InvalidArg` if `new_len` is outside `[0, arr.cap]`.
     - The error returned by `mem_zero` if zeroing fails.
     @inf
     - Newly exposed element bytes are zeroed by default.
-    - `AllocFlag_None` leaves newly exposed element bytes unchanged.
     - Zero bytes do not necessarily represent a valid value of the element type.
 **/
 template<SomeInlineArray Arr>
-fn resize(Arr& arr, SizeIn<Arr> new_len, AllocFlag flags = AllocFlag_Zero) noexce -> ErrorCode
+fn resize(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
 {
     if (new_len < 0 || new_len > arr.cap) {
         return Err_InvalidArg;
     }
     if (new_len > arr.len) {
-        if (flags & AllocFlag_Zero) {
-            auto err = init_zero<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len)
-                or_return err;
-        } else {
-            init_uninit<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len);
-        }
+        auto err = init_zero<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len) or_return err;
+    }
+    arr.len = new_len;
+    return none;
+}
+
+template<SomeInlineArray Arr>
+fn resize_non_zeroed(Arr& arr, SizeIn<Arr> new_len) noexce -> ErrorCode
+{
+    if (new_len < 0 || new_len > arr.cap) {
+        return Err_InvalidArg;
+    }
+    if (new_len > arr.len) {
+        init_uninit<ElemIn<Arr>>(arr.buf + arr.len, new_len - arr.len);
     }
     arr.len = new_len;
     return none;

@@ -4,6 +4,7 @@
 #define CX___OS_FILE_FILE_HH
 
 #include "libcx/conf/macro.hh"
+#include "libcx/base/bit_set.hh"
 #include "libcx/uti/utilities.hh"
 #include "libcx/mem/allocator.hh"
 
@@ -12,73 +13,39 @@ inline namespace os {
 inline namespace file {
 // Definitions
 
-using FileMode = u32;
-odef cons FileMode FileMode_Read       = BIT<0>;
-odef cons FileMode FileMode_Write      = BIT<1>;
-odef cons FileMode FileMode_Append     = BIT<2>;
-odef cons FileMode FileMode_ReadWrite  = BIT<3>;
-odef cons FileMode FileMode_Mask       =
-    FileMode_Read | FileMode_Write | FileMode_Append | FileMode_ReadWrite;
-
-struct EnumName
+enum FileMode : u8
 {
-    using Under = T;
-    odef glob cons Under EnumName_First = enum_beg;
-    odef glob cons Under EnumName_Second = enum_beg + 1;
-    odef glob cons Under EnumName_Third = enum_beg + 2;
-    odef glob cons Under EnumName_Fourth = enum_beg + 3;
-    odef glob cons Under EnumName_Fifth = enum_beg + 4;
-    odef glob cons Under EnumName_Sixth = enum_beg + 5;
-    odef glob cons Under EnumName_Seventh = enum_beg + 6;
-    Under val;
-    EnumName() = delete;
-    cons EnumName(Under val) : val(val)
-    {
-    }
-    cons operator Under() const
-    {
-        return val;
-    }
-    cons b32 operator==(EnumName rhs) const
-    {
-        return val == rhs.val;
-    }
-    cons b32 operator<=>(EnumName rhs) const
-    {
-        return val <=> rhs.val;
-    }
-
-    cons string to_string() const
-    {
-        switch (val) {
-        case EnumName_Invalid:
-            return "Invalid";
-        case EnumName_Filename:
-            return "Filename";
-        case EnumName_Exists:
-            return "Exists";
-        case EnumName_DontExists:
-            return "DontExists";
-        case EnumName_Permission:
-            return "Permission";
-        case EnumName_TruncFail:
-            return "TruncFail";
-        default:
-            return "Invalid";
-        }
-    }
+    FileMode_Read,
+    FileMode_Write,
+    FileMode_Append,
+    FileMode_ReadWrite,
 };
 
-enum FileWhence
+odef cons auto FileMode_Mask = bit_set(
+    FileMode_Read, FileMode_Write, FileMode_Append, FileMode_ReadWrite
+);
+
+enum EnumName : u8
+{
+    EnumName_First,
+    EnumName_Second,
+    EnumName_Third,
+    EnumName_Fourth,
+    EnumName_Fifth,
+    EnumName_Sixth,
+    EnumName_Seventh,
+};
+
+enum FileWhence : u8
 {
     FileWhence_Begin,
     FileWhence_Current,
     FileWhence_End,
 };
 
-enum FileError
+enum FileError : u8
 {
-    FileError_None,
+    FileError_None = 0,
     FileError_Invalid,
     FileError_Filename,
     FileError_Exists,
@@ -87,7 +54,7 @@ enum FileError
     FileError_TruncFail,
 };
 
-enum FileStandardType
+enum FileStandardType : u8
 {
     FileStandard_Input,
     FileStandard_Output,
@@ -106,7 +73,7 @@ union FileDescriptor
 struct FileOperations;
 
 #define CX_FILE_OPEN(fun_name) \
-    fn fun_name(FileDescriptor* fd, FileMode mode, cstring name) noexce -> FileError
+    fn fun_name(FileDescriptor* fd, BitSet<FileMode> mode, cstring name) noexce -> FileError
 #define CX_FILE_READ_AT(fun_name) \
     fn fun_name(FileDescriptor fd, mutaptr buf, isize size, i64 off, isize* read) noexce -> i32
 #define CX_FILE_WRITE_AT(fun_name) \
@@ -115,10 +82,10 @@ struct FileOperations;
     fn fun_name(FileDescriptor fd, i64 cur_off, FileWhence whence, i64* new_off) noexce -> i32
 #define CX_FILE_CLOSE(fun_name) fn fun_name(FileDescriptor fd) noexce -> void
 
-typedef CX_FILE_READ_AT(FileReadProc);
-typedef CX_FILE_WRITE_AT(FileWriteProc);
-typedef CX_FILE_SEEK(FileSeekProc);
-typedef CX_FILE_CLOSE(FileCloseProc);
+using FileReadProc = proc(FileDescriptor, mutaptr, isize, i64, isize*) noexce -> i32;
+using FileWriteProc = proc(FileDescriptor, readptr, isize, i64, isize*) noexce -> i32;
+using FileSeekProc = proc(FileDescriptor, i64, FileWhence, i64*) noexce -> i32;
+using FileCloseProc = proc(FileDescriptor) noexce -> void;
 
 // TODO:(manu) If File must also cover stream-like outputs, split sequential
 // read/write from read_at/write_at, so sockets and pipes do not depend on seek.
@@ -160,8 +127,9 @@ fn _win_file_alloc_wide(cstring text) noexce -> wchar_t*
         return null;
     }
 
-    auto [ptr, err] =
-        aligned_alloc(heap_allocator(), (wlen + 1) * size_of(wchar_t), align_of(wchar_t));
+    auto [ptr, err] = mem_alloc_non_zeroed(
+        heap_allocator(), (wlen + 1) * size_of(wchar_t), align_of(wchar_t)
+    );
     if (err) {
         return null;
     }
@@ -170,7 +138,7 @@ fn _win_file_alloc_wide(cstring text) noexce -> wchar_t*
 
     i32 res = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, int(len), wtext, wlen);
     if (res == 0) {
-        aligned_free(heap_allocator(), wtext);
+        mem_free(heap_allocator(), wtext);
         return null;
     }
 
@@ -259,28 +227,28 @@ noinln CX_FILE_OPEN(_win_file_open)
     DWORD desired_access;
     DWORD creation_disposition;
 
-    switch (mode & FileMode_Mask) {
-    case FileMode_Read:
+    switch ((mode & FileMode_Mask).bits) {
+    case bit_set(FileMode_Read).bits:
         desired_access = GENERIC_READ;
         creation_disposition = OPEN_EXISTING;
         break;
-    case FileMode_Write:
+    case bit_set(FileMode_Write).bits:
         desired_access = GENERIC_WRITE;
         creation_disposition = CREATE_ALWAYS;
         break;
-    case FileMode_Append:
+    case bit_set(FileMode_Append).bits:
         desired_access = GENERIC_WRITE;
         creation_disposition = OPEN_ALWAYS;
         break;
-    case FileMode_Read | FileMode_ReadWrite:
+    case bit_set(FileMode_Read, FileMode_ReadWrite).bits:
         desired_access = GENERIC_READ | GENERIC_WRITE;
         creation_disposition = OPEN_EXISTING;
         break;
-    case FileMode_Write | FileMode_ReadWrite:
+    case bit_set(FileMode_Write, FileMode_ReadWrite).bits:
         desired_access = GENERIC_READ | GENERIC_WRITE;
         creation_disposition = CREATE_ALWAYS;
         break;
-    case FileMode_Append | FileMode_ReadWrite:
+    case bit_set(FileMode_Append, FileMode_ReadWrite).bits:
         desired_access = GENERIC_READ | GENERIC_WRITE;
         creation_disposition = OPEN_ALWAYS;
         break;
@@ -297,7 +265,7 @@ noinln CX_FILE_OPEN(_win_file_open)
     fd->p = CreateFileW(wname, desired_access, FILE_SHARE_READ | FILE_SHARE_DELETE, null,
                         creation_disposition, FILE_ATTRIBUTE_NORMAL, null);
 
-    aligned_free(heap_allocator(), wname);
+    mem_free(heap_allocator(), wname);
 
     if (fd->p == INVALID_HANDLE_VALUE) {
         DWORD err = GetLastError();
@@ -316,7 +284,7 @@ noinln CX_FILE_OPEN(_win_file_open)
         }
     }
 
-    if (mode & FileMode_Append) {
+    if (contains(mode, FileMode_Append)) {
         LARGE_INTEGER off;
         off.QuadPart = 0;
 
@@ -327,7 +295,7 @@ noinln CX_FILE_OPEN(_win_file_open)
         }
     }
 
-    return FileError_None;
+    return none;
 }
 
 cons fn _default_ops() noexce -> FileOperations
@@ -394,7 +362,7 @@ inln fn file_last_write_time(cstring fpath) noexce -> FileTime
     WIN32_FILE_ATTRIBUTE_DATA data{};
     b32 ok = GetFileAttributesExW(wpath, GetFileExInfoStandard, &data);
 
-    aligned_free(heap_allocator(), wpath);
+    mem_free(heap_allocator(), wpath);
 
     if (!ok) {
         return 0;
@@ -475,23 +443,23 @@ noinln CX_FILE_OPEN(_posix_file_open)
     }
 
     i32 os_mode;
-    switch (mode & FileMode_Mask) {
-    case FileMode_Read:
+    switch ((mode & FileMode_Mask).bits) {
+    case bit_set(FileMode_Read).bits:
         os_mode = O_RDONLY;
         break;
-    case FileMode_Write:
+    case bit_set(FileMode_Write).bits:
         os_mode = O_WRONLY | O_CREAT | O_TRUNC;
         break;
-    case FileMode_Append:
+    case bit_set(FileMode_Append).bits:
         os_mode = O_WRONLY | O_CREAT | O_APPEND;
         break;
-    case FileMode_Read | FileMode_ReadWrite:
+    case bit_set(FileMode_Read, FileMode_ReadWrite).bits:
         os_mode = O_RDWR;
         break;
-    case FileMode_Write | FileMode_ReadWrite:
+    case bit_set(FileMode_Write, FileMode_ReadWrite).bits:
         os_mode = O_RDWR | O_CREAT | O_TRUNC;
         break;
-    case FileMode_Append | FileMode_ReadWrite:
+    case bit_set(FileMode_Append, FileMode_ReadWrite).bits:
         os_mode = O_RDWR | O_APPEND | O_CREAT;
         break;
     default:
@@ -504,7 +472,7 @@ noinln CX_FILE_OPEN(_posix_file_open)
         return FileError_Invalid;
     }
 
-    return FileError_None;
+    return none;
 }
 
 cons fn _default_ops() noexce -> FileOperations
@@ -589,7 +557,7 @@ fn file_new(File* file, FileDescriptor fd, FileOperations ops, cstring name) noe
 
     isize len = strlen(name);  // TODO:(manu) custom strlen!!!
 
-    auto [ptr, err] = aligned_alloc(heap_allocator(), (len + 1) * size_of(char));
+    auto [ptr, err] = mem_alloc_non_zeroed(heap_allocator(), (len + 1) * size_of(char));
     if (err) {
         return FileError_Invalid;
     }
@@ -602,16 +570,16 @@ fn file_new(File* file, FileDescriptor fd, FileOperations ops, cstring name) noe
     file->name = cstring(ptr);
     file->mtime = file_last_write_time(name);
 
-    return FileError_None;
+    return none;
 }
 
-fn file_open_mode(File* file, FileMode mode, cstring name) noexce -> FileError
+fn file_open_mode(File* file, BitSet<FileMode> mode, cstring name) noexce -> FileError
 {
     if (file == null || name == null) {
         return FileError_Invalid;
     }
 
-    FileError err = FileError_None;
+    FileError err = none;
 
 #if CX_SYSTEM_WIN
     err = _win_file_open(&file->fd, mode, name);
@@ -619,17 +587,17 @@ fn file_open_mode(File* file, FileMode mode, cstring name) noexce -> FileError
     err = _posix_file_open(&file->fd, mode, name);
 #endif
 
-    if (err != FileError_None) {
+    if (err) {
         return err;
     }
 
     err = file_new(file, file->fd, _default_ops(), name);
-    if (err != FileError_None) {
+    if (err) {
         file->ops.close(file->fd);
         return err;
     }
 
-    return FileError_None;
+    return none;
 }
 
 fn cx_file_close(File* file) noexce -> FileError
@@ -639,7 +607,7 @@ fn cx_file_close(File* file) noexce -> FileError
     }
 
     if (file->name != null) like {
-        aligned_free(heap_allocator(), cast(char*, file->name));
+        mem_free(heap_allocator(), cast(char*, file->name));
         file->name = null;
     }
 
@@ -661,7 +629,7 @@ fn cx_file_close(File* file) noexce -> FileError
     file->fd.i = -1;
 #endif
 
-    return FileError_None;
+    return none;
 }
 
 inln fn file_read_at_check(File* file, mutaptr buf, isize size, i64 off, isize* read) noexce -> b32
@@ -773,12 +741,12 @@ inln fn file_write(File* file, readptr buf, isize size) noexce -> b32
 
 inln fn file_create(File* file, cstring name) noexce -> FileError
 {
-    return file_open_mode(file, FileMode_Write | FileMode_ReadWrite, name);
+    return file_open_mode(file, bit_set(FileMode_Write, FileMode_ReadWrite), name);
 }
 
 inln fn file_open(File* file, cstring name) noexce -> FileError
 {
-    return file_open_mode(file, FileMode_Read, name);
+    return file_open_mode(file, bit_set(FileMode_Read), name);
 }
 
 inln fn file_name(File* file) noexce -> cstring

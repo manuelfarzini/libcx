@@ -105,13 +105,12 @@ intern fn array_test_allocator_proc(
     isize      size,
     isize      align,
     mutaptr    old_ptr,
-    isize      old_size,
-    AllocFlag  flags
+    isize      old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& state = *cast(ArrayTestAllocator*, data);
     state.calls++;
-    if ((mode == AllocMode_Alloc && state.fail_alloc) ||
-        (mode == AllocMode_Resize && state.fail_resize))
+    if (((mode == AllocMode_Alloc || mode == AllocMode_AllocNonZeroed) && state.fail_alloc) ||
+        ((mode == AllocMode_Resize || mode == AllocMode_ResizeNonZeroed) && state.fail_resize))
     {
         return {old_ptr, AllocErr_Exhausted};
     }
@@ -119,7 +118,7 @@ intern fn array_test_allocator_proc(
         return {old_ptr, AllocErr_InvalidMode};
     }
     auto a = heap_allocator();
-    return a.call(a.data, mode, size, align, old_ptr, old_size, flags);
+    return a.call(a.data, mode, size, align, old_ptr, old_size);
 }
 
 CX_TEST_DEFINE(dynamic_array_operations)
@@ -165,14 +164,14 @@ CX_TEST_DEFINE(dynamic_array_operations)
     {
         i32 value = 73;
     };
-    auto [values, value_err] = make<Value>(0, heap_allocator(), AllocFlag_None);
+    auto [values, value_err] = make_non_zeroed<Value>(0, heap_allocator());
     cx_assert_hard(!value_err && uptr(values.buf) % align_of(Value) == 0, "Invalid alignment");
     cx_assert_hard(!resize(values, isize(17)) && values[16].value == 0, "Resize did not zero");
     values[0].value = 23;
     values[16].value = 41;
     cx_assert_hard(!resize(values, isize(1)), "Resize failed");
-    cx_assert_hard(!resize(values, isize(17), AllocFlag_None) && values[16].value == 41,
-                   "Resize changed bytes with AllocFlag_None");
+    cx_assert_hard(!resize_non_zeroed(values, isize(17)) && values[16].value == 41,
+                   "Non-zeroed resize changed bytes");
     cx_assert_hard(!resize(values, isize(1)) && !resize(values, isize(17)), "Resize failed");
     cx_assert_hard(values[16].value == 0, "Resize did not zero re-exposed storage");
     cx_assert_hard(!resize(values, isize(1)) && !shrink(values), "Shrink failed");
@@ -298,8 +297,8 @@ CX_TEST_DEFINE(inline_array_operations)
     cx_assert_hard(!resize(values, usize(4)) && values[3].value == 0, "Resize did not zero");
     values[3].value = 9;
     cx_assert_hard(!resize(values, usize(1)), "Resize failed");
-    cx_assert_hard(!resize(values, usize(4), AllocFlag_None) && values[3].value == 9,
-                   "Resize changed bytes with AllocFlag_None");
+    cx_assert_hard(!resize_non_zeroed(values, usize(4)) && values[3].value == 9,
+                   "Non-zeroed resize changed bytes");
     cx_assert_hard(!resize(values, usize(1)) && !resize(values, usize(4)), "Resize failed");
     cx_assert_hard(values[3].value == 0, "Resize did not zero re-exposed storage");
 }
@@ -318,9 +317,9 @@ CX_TEST_DEFINE(multi_array_resize)
                    "Resize did not zero rows");
     get_elm<0>(arr, 3).value = 9;
     get_elm<1>(arr, 3) = 11;
-    cx_assert_hard(!resize(arr, 1) && !resize(arr, 4, AllocFlag_None), "Resize failed");
+    cx_assert_hard(!resize(arr, 1) && !resize_non_zeroed(arr, 4), "Resize failed");
     cx_assert_hard(get_elm<0>(arr, 3).value == 9 && get_elm<1>(arr, 3) == 11,
-                   "Resize changed bytes with AllocFlag_None");
+                   "Non-zeroed resize changed bytes");
     cx_assert_hard(!resize(arr, 1) && !resize(arr, 4), "Resize failed");
     cx_assert_hard(get_elm<0>(arr, 3).value == 0 && get_elm<1>(arr, 3) == 0,
                    "Resize did not zero re-exposed rows");

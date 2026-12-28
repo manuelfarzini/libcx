@@ -62,13 +62,14 @@ fn pool_deinit(MemoryPool& pool) noexce -> ErrorCode
     return none;
 }
 
-fn pool_get(MemoryPool& pool, AllocFlag flags = AllocFlag_Default) noexce -> Res<mutaptr, ErrorCode>
+fn pool_get_non_zeroed(MemoryPool& pool) noexce -> Res<mutaptr, ErrorCode>
 {
     mutex_lock(pool.mutex);
     auto ptr = pool.ready;
     if (ptr == null) {
-        auto [slot, err] = mem_alloc(arena_allocator(pool.arena), cx_max2(pool.size, PTR_SIZE),
-                                     pool.align, flags);
+        auto [slot, err] = mem_alloc_non_zeroed(
+            arena_allocator(pool.arena), cx_max2(pool.size, PTR_SIZE), pool.align
+        );
         if (err) {
             mutex_unlock(pool.mutex);
             return {null, err};
@@ -76,12 +77,16 @@ fn pool_get(MemoryPool& pool, AllocFlag flags = AllocFlag_Default) noexce -> Res
         ptr = slot;
     } else {
         mem_copy(&pool.ready, ptr, PTR_SIZE);
-        if (flags & AllocFlag_Zero) {
-            ::memset(ptr, 0, usize(pool.size));
-        }
     }
     ++pool.outstanding;
     mutex_unlock(pool.mutex);
+    return {ptr, none};
+}
+
+fn pool_get(MemoryPool& pool) noexce -> Res<mutaptr, ErrorCode>
+{
+    auto [ptr, err] = pool_get_non_zeroed(pool) or_return {null, err};
+    ::memset(ptr, 0, usize(pool.size));
     return {ptr, none};
 }
 
@@ -109,10 +114,16 @@ inln fn pool_deinit(ObjectPool<T>& pool) noexce -> ErrorCode
 }
 
 template<PassiveType T>
-fn pool_get(ObjectPool<T>& pool, AllocFlag flags = AllocFlag_Default) noexce -> Res<T*, ErrorCode>
+fn pool_get(ObjectPool<T>& pool) noexce -> Res<T*, ErrorCode>
 {
-    auto [ptr, err] = pool_get(pool.slots, flags)
-        or_return {null, err};
+    auto [ptr, err] = pool_get(pool.slots) or_return {null, err};
+    return {cast(T*, ::memmove(ptr, ptr, sizeof(T))), none};
+}
+
+template<PassiveType T>
+fn pool_get_non_zeroed(ObjectPool<T>& pool) noexce -> Res<T*, ErrorCode>
+{
+    auto [ptr, err] = pool_get_non_zeroed(pool.slots) or_return {null, err};
     return {cast(T*, ::memmove(ptr, ptr, sizeof(T))), none};
 }
 

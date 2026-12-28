@@ -24,10 +24,10 @@ struct StringAllocProbe
 
 intern fn string_alloc_probe(
     mutaptr data, AllocMode mode, isize size, isize align,
-    mutaptr ptr, isize old_size, AllocFlag flags
+    mutaptr ptr, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& p = *cast(StringAllocProbe*, data);
-    if (mode == AllocMode_Alloc) {
+    if (mode == AllocMode_Alloc || mode == AllocMode_AllocNonZeroed) {
         ++p.allocations;
         if (p.fail) {
             return {null, AllocErr_Exhausted};
@@ -45,7 +45,7 @@ intern fn string_alloc_probe(
         ++p.frees;
     }
     auto a = heap_allocator();
-    return a.call(a.data, mode, size, align, ptr, old_size, flags);
+    return a.call(a.data, mode, size, align, ptr, old_size);
 }
 
 intern fn representation(TestState& state) noexce -> void

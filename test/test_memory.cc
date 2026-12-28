@@ -51,6 +51,11 @@ intern fn byte_ranges(TestState& test) noexce -> void
 intern fn heap_resize_boundaries(TestState& test) noexce -> void
 {
     auto alc = heap_allocator();
+    auto [modes, query_err] = mem_query_features(alc);
+    CX_REQUIRE(test, !query_err);
+    CX_CHECK(test, contains(modes, AllocMode_Alloc) && contains(modes, AllocMode_Free));
+    CX_CHECK(test, contains(modes, AllocMode_ResizeNonZeroed));
+    CX_CHECK(test, !contains(modes, AllocMode_FreeAll));
     auto [empty, empty_err] = mem_alloc(alc, 0);
     CX_CHECK(test, empty == null && empty_err == Err_InvalidArg);
     for (isize align = 1; align <= 256; align *= 2) {
@@ -62,7 +67,7 @@ intern fn heap_resize_boundaries(TestState& test) noexce -> void
             CX_CHECK(test, byteptr(ptr)[i] == 0);
             cast(byteptr, ptr)[i] = u8(i + 1);
         }
-        auto [grown, grow_err] = mem_resize(alc, ptr, 17, 65, align, AllocFlag_Zero);
+        auto [grown, grow_err] = mem_resize(alc, ptr, 17, 65, align);
         CX_REQUIRE(test, !grow_err && grown != null);
         ptr = grown;
         CX_CHECK(test, uptr(ptr) % align == 0);
@@ -83,13 +88,22 @@ intern fn arena_boundaries(TestState& test) noexce -> void
     auto [uninitialized, init_err] = mem_alloc(alc, 1);
     CX_CHECK(test, uninitialized == null && init_err == AllocErr_Exhausted);
     align_as(DEF_ALIGN) u8 backing[4096];
+    ::memset(backing, 0xCD, sizeof(backing));
     arena_init(arena, slice(backing));
     defer(arena_deinit(arena));
+    auto [modes, query_err] = mem_query_features(alc);
+    CX_REQUIRE(test, !query_err);
+    CX_CHECK(test, contains(modes, AllocMode_FreeAll) && !contains(modes, AllocMode_Free));
+    auto [raw, raw_err] = mem_alloc_non_zeroed(alc, 1);
+    CX_REQUIRE(test, !raw_err && byteptr(raw)[0] == 0xCD);
+    auto [more, more_err] = mem_resize_non_zeroed(alc, raw, 1, 16);
+    CX_REQUIRE(test, !more_err && more == raw && byteptr(more)[15] == 0xCD);
+    CX_REQUIRE(test, !mem_free_all(alc).e1);
     auto [ptr, err] = mem_alloc(alc, 1);
-    CX_REQUIRE(test, !err && ptr != null);
+    CX_REQUIRE(test, !err && ptr == raw && byteptr(ptr)[0] == 0);
     cast(byteptr, ptr)[0] = 7;
     isize remaining = arena.cap - arena.pos;
-    auto [full, grow_err] = mem_resize(alc, ptr, 1, 1 + remaining, DEF_ALIGN, AllocFlag_Zero);
+    auto [full, grow_err] = mem_resize(alc, ptr, 1, 1 + remaining, DEF_ALIGN);
     CX_REQUIRE(test, !grow_err && full == ptr && arena.pos == arena.cap);
     CX_CHECK(test, byteptr(ptr)[0] == 7);
     for (isize i = 1; i <= remaining; ++i) {
@@ -127,9 +141,7 @@ intern fn multi_row_layout(TestState& test) noexce -> void
 
     isize old_cap = 3;
     for (isize cap : {isize(17), isize(1), isize(9)}) {
-        auto [next, resize_err] = multi_mem_resize<u8, Wide, u16>(
-            alc, ptr, old_cap, cap, 1, AllocFlag_Zero
-        );
+        auto [next, resize_err] = multi_mem_resize<u8, Wide, u16>(alc, ptr, old_cap, cap, 1);
         CX_REQUIRE(test, !resize_err && next != null);
         ptr = next;
         old_cap = cap;

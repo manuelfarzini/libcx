@@ -122,7 +122,10 @@ fn _win_transfer(
             return {0, none};
         }
         if (code == ERROR_MORE_DATA) {
-            return {count, count == 0 ? IoErr_NoProgress : none};
+            if (count == 0) {
+                return {0, IoErr_NoProgress};
+            }
+            return {count, none};
         }
         if (code == ERROR_NO_DATA) {
             return {count, IoErr_WouldBlock};
@@ -175,7 +178,10 @@ fn _native_io_proc(
             return {0, _win_open(args.path, access, disposition, args.result)};
         }
         case IoMode_FileClose:
-            return {0, CloseHandle(handle.p) ? none : _win_error(GetLastError())};
+            if (!CloseHandle(handle.p)) {
+                return {0, _win_error(GetLastError())};
+            }
+            return {0, none};
         case IoMode_FileRead:
             return _win_transfer<true>(handle.p, buf, size, null);
         case IoMode_FileWrite:
@@ -208,7 +214,10 @@ fn _native_io_proc(
             return {0, none};
         }
         case IoMode_FileSync:
-            return {0, FlushFileBuffers(handle.p) ? none : _win_error(GetLastError())};
+            if (!FlushFileBuffers(handle.p)) {
+                return {0, _win_error(GetLastError())};
+            }
+            return {0, none};
         case IoMode_FileStandard: {
             auto& args = *cast(IoStandardArgs*, extra);
             DWORD stream = args.stream == FileStandard_Input ? STD_INPUT_HANDLE :
@@ -314,7 +323,10 @@ fn _native_io_proc(
         }
         case IoMode_FileClose:
             // Retrying close after EINTR can close an unrelated, reused descriptor.
-            return {0, ::close(int(handle.i)) == 0 ? none : _posix_error(errno)};
+            if (::close(int(handle.i)) != 0) {
+                return {0, _posix_error(errno)};
+            }
+            return {0, none};
         case IoMode_FileRead:
             return _posix_retry<::read>(int(handle.i), buf.dst, limit);
         case IoMode_FileWrite:

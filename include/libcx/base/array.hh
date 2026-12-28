@@ -199,26 +199,24 @@ cons fn _rep_ok(A const& a) noexce -> b32
 }
 
 template<StorageType E>
-fn _array_resize_cap(Array<E>& a, ssize cap, AllocFlag flags, SourceLoc loc) noexce -> AllocError
+fn _array_resize_cap(Array<E>& a, ssize cap, AllocMode mode, SourceLoc loc) noexce -> AllocError
 {
     if (cap > MAX_SSIZE / size_of(E)) {
         return AllocError_Exhausted;
     }
     Allocator alc = a.alc.call ? a.alc : current_allocator();
-    auto [ptr, err] = mem_resize(
-        alc, a.buf, a.cap * size_of(E), cap * size_of(E), align_of(E), flags, loc
+    auto [bytes, err] = _mem_resize_bytes(
+        alc, mode, a.buf, a.cap * size_of(E), cap * size_of(E), align_of(E), loc
     ) or_return err;
-    a.buf = _storage_as<E>(ptr, cap);
+    a.buf = _storage_as<E>(bytes.buf, cap);
     a.cap = cap;
     a.alc = alc;
     return none;
 }
 
-/** Grows capacity to at least `cap`, leaving the length unchanged. **/
 template<StorageType E>
-fn reserve(
-    Array<E>& arr, ssize cap, AllocFlag flags = AllocFlag_Default, SourceLoc loc = source_location()
-) noexce -> AllocError {
+fn _array_reserve(Array<E>& arr, ssize cap, AllocMode mode, SourceLoc loc) noexce -> AllocError
+{
     cx_assert(_rep_ok(arr));
     if (cap < 0) {
         return AllocError_InvalidArgument;
@@ -226,41 +224,68 @@ fn reserve(
     if (cap <= arr.cap) {
         return none;
     }
-    return _array_resize_cap(arr, cap, flags, loc);
+    return _array_resize_cap(arr, cap, mode, loc);
+}
+
+/** Grows capacity to at least `cap`, leaving the length unchanged. **/
+template<StorageType E>
+fn reserve(Array<E>& arr, ssize cap, SourceLoc loc = source_location()) noexce -> AllocError
+{
+    return _array_reserve(arr, cap, AllocMode_Resize, loc);
+}
+
+template<StorageType E>
+fn reserve_non_zeroed(
+    Array<E>& arr, ssize cap, SourceLoc loc = source_location()
+) noexce -> AllocError {
+    return _array_reserve(arr, cap, AllocMode_ResizeNonZeroed, loc);
 }
 
 /** Changes the length, treating a negative length as zero and zeroing newly exposed elements. **/
 template<StorageType E>
-fn resize(
-    Array<E>&  arr,
-    ssize      new_len,
-    AllocFlag  flags    =  AllocFlag_Default,
-    SourceLoc  loc      =  source_location()
-) noexce -> AllocError {
+fn resize(Array<E>& arr, ssize new_len, SourceLoc loc = source_location()) noexce -> AllocError
+{
     cx_assert(_rep_ok(arr));
     ssize old_cap = arr.cap;
     if (new_len > old_cap) {
-        auto err = _array_resize_cap(arr, new_len, flags, loc) or_return err;
+        auto err = _array_resize_cap(arr, new_len, AllocMode_Resize, loc) or_return err;
     }
     ssize reused_end = min2(old_cap, new_len);
-    if ((flags & AllocFlag_Zero) && reused_end > arr.len) {
+    if (reused_end > arr.len) {
         mem_zero(arr.buf + arr.len, (reused_end - arr.len) * size_of(E));
     }
     arr.len = max2(new_len, ssize(0));
     return none;
 }
 
-/** Changes the length, clamping it to `[0, n]` and zeroing newly exposed elements by default. **/
+template<StorageType E>
+fn resize_non_zeroed(
+    Array<E>& arr, ssize new_len, SourceLoc loc = source_location()
+) noexce -> AllocError {
+    new_len = max2(new_len, ssize(0));
+    auto err = reserve_non_zeroed(arr, new_len, loc) or_return err;
+    arr.len = new_len;
+    return none;
+}
+
+/** Changes the length, clamping it to `[0, n]` and zeroing newly exposed elements. **/
 template<PassiveType E, ssize n>
-fn resize(
-    InlineArray<E, n>& arr, ssize new_len, AllocFlag flags = AllocFlag_Default
-) noexce -> b32 {
+fn resize(InlineArray<E, n>& arr, ssize new_len) noexce -> b32
+{
     cx_assert(_rep_ok(arr));
     new_len = clamp(new_len, ssize(0), n);
-    if ((flags & AllocFlag_Zero) && new_len > arr.len) {
+    if (new_len > arr.len) {
         mem_zero(arr.buf + arr.len, (new_len - arr.len) * size_of(E));
     }
     arr.len = new_len;
+    return true;
+}
+
+template<PassiveType E, ssize n>
+fn resize_non_zeroed(InlineArray<E, n>& arr, ssize new_len) noexce -> b32
+{
+    cx_assert(_rep_ok(arr));
+    arr.len = clamp(new_len, ssize(0), n);
     return true;
 }
 
@@ -279,7 +304,7 @@ fn shrink(
     if (cap < a.len || cap >= a.cap) {
         return {false, none};
     }
-    auto err = _array_resize_cap(a, cap, AllocFlag_None, loc) or_return {false, err};
+    auto err = _array_resize_cap(a, cap, AllocMode_ResizeNonZeroed, loc) or_return {false, err};
     return {true, none};
 }
 
@@ -294,9 +319,8 @@ cons fn clear(A& a) noexce -> void
 odef cons ssize DEFAULT_ARRAY_CAP = 8;
 
 template<StorageType E>
-fn _array_grow(
-    Array<E>& a, ssize count, ssize extra, AllocFlag flags, SourceLoc loc
-) noexce -> AllocError {
+fn _array_grow(Array<E>& a, ssize count, ssize extra, SourceLoc loc) noexce -> AllocError
+{
     cons ssize limit = MAX_SSIZE / size_of(E);
     if (count > limit - a.len) {
         return AllocError_Exhausted;
@@ -306,7 +330,7 @@ fn _array_grow(
     if (extra <= limit && a.cap <= (limit - extra) / 2) {
         cap = max2(cap, max2(2 * a.cap + extra, minimum));
     }
-    return reserve(a, cap, flags, loc);
+    return reserve(a, cap, loc);
 }
 
 template<StorageType E>
@@ -324,11 +348,11 @@ fn _array_source_offset(Array<E> const& a, E const* src, ssize count) noexce -> 
 /** Appends one element, growing capacity if needed. **/
 template<StorageType E>
 fn append(
-    Array<E>& a, E value, AllocFlag flags = AllocFlag_Default, SourceLoc loc = source_location()
+    Array<E>& a, E value, SourceLoc loc = source_location()
 ) noexce -> Res<ssize, AllocError> {
     cx_assert(_rep_ok(a));
     if (a.len == a.cap) {
-        auto err = _array_grow(a, 1, 0, flags, loc) or_return {0, err};
+        auto err = _array_grow(a, 1, 0, loc) or_return {0, err};
     }
     mem_copy_no_over(a.buf + a.len, &value, 1);
     a.len += 1;
@@ -342,17 +366,14 @@ fn append(
 **/
 template<StorageType E, typename F>
 fn append(
-    Array<E>&  a,
-    Slice<F>   values,
-    AllocFlag  flags   =  AllocFlag_Default,
-    SourceLoc  loc     =  source_location()
+    Array<E>& a, Slice<F> values, SourceLoc loc = source_location()
 ) noexce -> Res<ssize, AllocError> with (is_same<E, NoCv<F>>) {
     cx_assert(_rep_ok(a));
     E const* src = values.buf;
     AllocError err = none;
     if (values.len > a.cap - a.len) {
         ssize offset = _array_source_offset(a, src, values.len);
-        err = _array_grow(a, values.len, max2(DEFAULT_ARRAY_CAP, values.len), flags, loc);
+        err = _array_grow(a, values.len, max2(DEFAULT_ARRAY_CAP, values.len), loc);
         if (offset >= 0) {
             src = a.buf + offset;
         }
@@ -391,12 +412,9 @@ fn append(InlineArray<E, n>& a, E value) noexce -> ssize
 
 /** Appends the bytes of a string to a dynamic byte array. **/
 fn append(
-    Array<u8>&  a,
-    string      value,
-    AllocFlag   flags  =  AllocFlag_Default,
-    SourceLoc   loc    =  source_location()
+    Array<u8>& a, string value, SourceLoc loc = source_location()
 ) noexce -> Res<ssize, AllocError> {
-    return append(a, as_bytes(value), flags, loc);
+    return append(a, as_bytes(value), loc);
 }
 
 /** Appends the bytes of a string that fit in an inline byte array. **/
@@ -413,7 +431,7 @@ fn append_nothing(Array<E>& a, SourceLoc loc = source_location()) noexce -> Res<
     if (a.len == MAX_SSIZE) {
         return {0, AllocError_Exhausted};
     }
-    auto err = resize(a, a.len + 1, AllocFlag_Zero, loc) or_return {0, err};
+    auto err = resize(a, a.len + 1, loc) or_return {0, err};
     return {1, none};
 }
 
@@ -446,7 +464,7 @@ fn inject_at(
     if (values.len > MAX_SSIZE - len) {
         return {false, AllocError_Exhausted};
     }
-    auto err = resize(a, len + values.len, AllocFlag_Zero, loc) or_return {false, err};
+    auto err = resize(a, len + values.len, loc) or_return {false, err};
     if (index < old_len) {
         mem_copy(a.buf + index + values.len, a.buf + index, old_len - index);
     }
@@ -503,7 +521,7 @@ fn assign_at(
     ssize new_len = index + values.len;
     if (new_len > a.len) {
         ssize offset = _array_source_offset(a, src, values.len);
-        auto err = resize(a, new_len, AllocFlag_Zero, loc) or_return {false, err};
+        auto err = resize(a, new_len, loc) or_return {false, err};
         if (offset >= 0) {
             src = a.buf + offset;
         }

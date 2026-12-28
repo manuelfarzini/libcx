@@ -42,16 +42,16 @@ inln fn arena_deinit(Arena& arena) noexce -> void
     arena = {};
 }
 
-fn _arena_alloc(Arena& arena, isize size, isize align, AllocFlag flags) noexce
-    -> Res<mutaptr, ErrorCode>
-{
+fn _arena_alloc(
+    Arena& arena, isize size, isize align, isize zero_from
+) noexce -> Res<mutaptr, ErrorCode> {
     isize off = _arena_offset(arena.buf, arena.pos, arena.cap, size, align);
     if (off < 0) {
         return {null, AllocErr_Exhausted};
     }
     auto ptr = arena.buf + off;
-    if (flags & AllocFlag_Zero) {
-        auto err = mem_zero(ptr, size)
+    if (zero_from < size) {
+        auto err = mem_zero(ptr + zero_from, size - zero_from)
             or_return {null, err};
     }
     arena.pos = off + size;
@@ -59,13 +59,17 @@ fn _arena_alloc(Arena& arena, isize size, isize align, AllocFlag flags) noexce
 }
 
 fn _arena_allocator_proc(
-    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize old_size,
-    AllocFlag flags
+    mutaptr data, AllocMode mode, isize size, isize align, mutaptr old, isize old_size
 ) noexce -> Res<mutaptr, ErrorCode> {
     auto& arena = *cast(Arena*, data);
     switch (mode) {
         case AllocMode_Alloc:
-            return _arena_alloc(arena, size, align, flags);
+        case AllocMode_AllocNonZeroed:
+            return _arena_alloc(arena, size, align, mode == AllocMode_Alloc ? 0 : size);
+        case AllocMode_QueryFeatures:
+            *cast(BitSet<AllocMode>*, old) = ARENA_ALLOC_MODES;
+            return {null, none};
+        case AllocMode_QueryInfo:
         case AllocMode_Free:
             return {null, AllocErr_InvalidMode};
         case AllocMode_FreeAll:
@@ -73,6 +77,7 @@ fn _arena_allocator_proc(
             arena.pos = 0;
             return {null, none};
         case AllocMode_Resize:
+        case AllocMode_ResizeNonZeroed:
             break;
     }
     if (size <= 0 || old_size < 0) {
@@ -81,7 +86,7 @@ fn _arena_allocator_proc(
     if (_arena_is_aligned(old, align)) {
         isize off = _arena_last_offset(arena.buf, arena.pos, old, old_size);
         if (off >= 0 && size <= arena.cap - off) {
-            if (size > old_size && (flags & AllocFlag_Zero)) {
+            if (size > old_size && mode == AllocMode_Resize) {
                 auto err = mem_zero(byteptr(old) + old_size, size - old_size)
                     or_return {old, err};
             }
@@ -94,7 +99,7 @@ fn _arena_allocator_proc(
             return {old, none};
         }
     }
-    auto [ptr, err] = _arena_alloc(arena, size, align, flags)
+    auto [ptr, err] = _arena_alloc(arena, size, align, mode == AllocMode_Resize ? old_size : size)
         or_return {old, err};
     mem_copy(ptr, old, cx_min2(size, old_size));
     return {ptr, none};
