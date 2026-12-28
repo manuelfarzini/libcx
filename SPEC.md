@@ -182,7 +182,8 @@
 
   - `noexce` (`noexcept`).
 
-  - `with` (`requires`).
+  - `with` (`requires`) per le clausole di vincolo delle dichiarazioni. Nelle requires-expression
+    utilizzate per definire un concept si usa invece la keyword nativa `requires`.
 
   - `declt(x)` (`decltype(x)`).
 
@@ -818,6 +819,11 @@
   iteratori estraggono gli alias da un tipo; `elem_in(x)`, `size_in(x)` e le varianti per gli
   iteratori li estraggono dal tipo di un'espressione, senza valutarla.
 
+- Per `Map`, `KeyIn<T>`, `ValIn<T>`, `CKeyIn<T>` e `CValIn<T>` estraggono i tipi di chiave e
+  valore, rispettivamente senza e con `const`. Le macro `key_in(x)`, `val_in(x)`, `ckey_in(x)` e
+  `cval_in(x)` li ricavano dal tipo di un'espressione senza valutarla. Come per `ElemIn`, i
+  qualificatori cv/ref della mappa non modificano i tipi estratti.
+
 - Esempi:
 
   ```
@@ -1026,6 +1032,16 @@
 
 - Comporre i trait di più alto livello a partire dai trait elementari già disponibili. Definire i concept
   a partire dai trait corrispondenti quando appropriato.
+
+- Nella definizione di un concept utilizzare la keyword nativa `requires` per le requires-expression,
+  non la macro `with`. `with` rimane riservata alle clausole di vincolo delle dichiarazioni.
+
+  ```
+  template<typename T>
+  concept EqualityComparable = requires (T const& a, T const& b) {
+      { a == b } noexce -> OneOf<bool, b32>;
+  };
+  ```
 
 - I trait sono preferibilmente unari, salvo quelli che per loro natura operano su più tipi (e.g.
   `is_same`, `is_constructible`). Non renderli variadici per verificare la stessa proprietà su più tipi.

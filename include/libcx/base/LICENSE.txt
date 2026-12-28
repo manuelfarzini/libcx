@@ -18,6 +18,6 @@ freely, subject to the following restrictions:
 
 Porting notice
 
-The libcx headers allocator.hh, array.hh, builtin.hh, context.hh, memory.hh,
-prelude.hh, slice.hh, and string.hh contain adapted translations of code from
-Odin's base/runtime (https://github.com/odin-lang/Odin).
+The libcx headers allocator.hh, array.hh, builtin.hh, context.hh, hash.hh,
+map.hh, memory.hh, prelude.hh, slice.hh, and string.hh contain adapted
+translations of code from Odin's base/runtime (https://github.com/odin-lang/Odin).

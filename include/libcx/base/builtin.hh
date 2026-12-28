@@ -7,6 +7,7 @@
 #include "libcx/base/array.hh"
 #include "libcx/base/concept.hh"
 #include "libcx/base/context.hh"
+#include "libcx/base/map.hh"
 #include "libcx/base/memory.hh"
 #include "libcx/base/prelude.hh"
 #include "libcx/base/slice.hh"
@@ -136,6 +137,45 @@ fn cx_delete(Array<E> arr, SourceLoc loc = source_location()) noexce -> AllocErr
 {
     cx_assert(_rep_ok(arr));
     return mem_free_size(arr.alc, arr.buf, arr.cap * size_of(E), loc);
+}
+
+/** Selects an allocator for an empty map without allocating storage. **/
+template<SomeMap M>
+fn cx_make(Allocator alc = current_allocator()) noexce -> M
+{
+    return {{0, 0, alc}};
+}
+
+/**
+    Allocates a map with at least `cap` slots.
+    @req
+    - `cap` is nonnegative.
+    @ret
+    - On failure, an empty map retaining `alc` and the allocation error.
+**/
+template<SomeMap M>
+fn cx_make(
+    ssize      cap,
+    Allocator  alc    =  current_allocator(),
+    AllocFlag  flags  =  AllocFlag_Default,
+    SourceLoc  loc    =  source_location()
+) noexce -> Res<M, AllocError> {
+    cx_assert(cap >= 0);
+    M m = cx_make<M>(alc);
+    auto err = reserve(m, cap, flags, loc);
+    return {m, err};
+}
+
+/**
+    Releases the map allocation through its stored allocator.
+    @inf
+    - As in Odin, individual release is a successful no-op for allocators without it.
+**/
+template<SomeMap M>
+fn cx_delete(M m, SourceLoc loc = source_location()) noexce -> AllocError
+{
+    cx_assert(_rep_ok(m));
+    return _map_free(m.raw, _map_layout(usize(cap(m)), _map_info<M>).size, loc);
 }
 
 /** Releases a slice that describes an entire allocation from `alc`. **/
