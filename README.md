@@ -5,8 +5,9 @@ Linux, and Windows. Use `clang++` on macOS and Linux, or `clang-cl` with the
 Microsoft toolchain and Windows SDK on Windows.
 
 Add `include/` to the include path, or link the CMake interface target `libcx`.
-The interface target supplies the platform's thread flags where needed. Direct
-builds on POSIX should use `-pthread` when using threading or synchronized pools.
+The active modules are [base](include/libcx/base/) and the
+[benchmark runner](include/libcx/bench/). Earlier modules, tests and benchmarks
+are archived in [include/libcx/__old](include/libcx/__old/).
 
 - [C+ specification](SPEC.md)
 - [Tests and build setup](test/README.md)

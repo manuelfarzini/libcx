@@ -1,8 +1,5 @@
 build/
-bench/
-!/bench/
-/bench/*
-!/bench/bench_soa.cc
+/bench/results/
 .cache/
 .clice/
 .pixi/

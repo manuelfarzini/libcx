@@ -62,38 +62,40 @@
 
 ## Organizzazione delle directory
 
-- Di seguito un tree indicativo e volutamente incompleto dell'organizzazione futura del progetto.
-  L'attuale organizzazione delle directory non e' quella di riferimento e verrà rivista progressivamente.
+- Organizzazione delle directory principali del progetto:
 
   ```
   libcx/
   ├── include/
   │   └── libcx/
-  │       ├── base/
-  │       │   ├── LICENSE.txt
-  │       │   ├── TODO.md
-  │       │   ├── prelude.hh
-  │       │   ├── trait.hh
-  │       │   ├── concept.hh
-  │       │   ├── iterator.hh
-  │       │   ├── tuple.hh
-  │       │   ├── bit_set.hh
-  │       │   ├── memory.hh
-  │       │   ├── internal/
-  │       │   │   └── memory.hh
-  │       │   ├── allocator.hh
-  │       │   ├── context.hh
-  │       │   ├── slice.hh
-  │       │   ├── array.hh
-  │       │   ├── soa.hh
-  │       │   ├── map.hh
-  │       │   ├── string.hh
-  │       │   └── builtin.hh
-  │       ├── mem/
-  │       ├── io/
-  │       ├── fmt/
-  │       └── ...
-  └── test/
+  │       ├── __old/
+  │       ├── bench/
+  │       │   └── bench.hh
+  │       └── base/
+  │           ├── LICENSE.txt
+  │           ├── TODO.md
+  │           ├── prelude.hh
+  │           ├── trait.hh
+  │           ├── concept.hh
+  │           ├── iterator.hh
+  │           ├── tuple.hh
+  │           ├── bit_set.hh
+  │           ├── memory.hh
+  │           ├── internal/
+  │           │   └── memory.hh
+  │           ├── alloc_mode.hh
+  │           ├── allocator.hh
+  │           ├── hash.hh
+  │           ├── context.hh
+  │           ├── slice.hh
+  │           ├── array.hh
+  │           ├── soa.hh
+  │           ├── map.hh
+  │           ├── string.hh
+  │           └── builtin.hh
+  ├── test/
+  ├── bench/
+  └── tool/
   ```
 
 ## Foundation
@@ -126,7 +128,7 @@
   `tuple` e il relativo alias `Res` sono definiti in `base/tuple.hh`. I tipi di errore specifici dei vari
   domini sono definiti nei rispettivi moduli, non nella foundation.
 
-- Il modulo `mem/` ha lo scopo di contenere gli allocator e i meccanismi di memoria destinati all'utilizzo
+- Il futuro modulo `mem/` conterrà gli allocator e i meccanismi di memoria destinati all'utilizzo
   pubblico (fixed arena, virtual arena, pool, ecc.).
 
 - Mantenere unidirezionali le dipendenze tra i moduli, evitando dipendenze circolari. I meccanismi di base
@@ -908,7 +910,7 @@
   `cx_make`, `cx_free` e `cx_delete`.
 
 - Una directory interamente prototipale ha prefisso `__`. Se solo un file è prototipale, applicare il
-  prefisso solo ad esso. Le implementazioni archiviate hanno nome `__<name>_old.<extension>`.
+  prefisso solo ad esso.
 
 - Evitare di definire il contanuto di namespace differenti nel medesimo header.
 
@@ -1795,7 +1797,7 @@
 - Niente switch globale `CX_TEST`. Utilizzare flag specifici `CX_TEST_<CONTEXT>` per le strutture che ne
   hanno bisogno, abilitati via compiler flags, non definiti dagli header.
 
-- Un semplice eseguibile per modulo, ad es. `arr/test_array.cc`, utilizzando i meccanismi `CX_TEST_DEFINE`,
+- Un semplice eseguibile per modulo, ad es. `test/test_soa.cc`, utilizzando i meccanismi `CX_TEST_DEFINE`,
   `CX_TEST_CASE` e `CX_TEST_RUN` della nostra infrastruttura.
 
 - I test locali verificano i comportamenti di base e le API dal punto di vista del chiamante; i test più

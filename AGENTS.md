@@ -1,5 +1,20 @@
 Progetto `libcx` ovvero libreria `C+`, con un singolo `+`.
 
+- AMBITO ATTUALE: `include/libcx/base/` e `include/libcx/bench/` sono i moduli attivi. Il secondo
+  contiene il runner dei benchmark. I relativi test e benchmark si trovano in `test/` e `bench/`
+  nella root. Limitare a questi percorsi ricerche, refactor e validazione del codice.
+
+- `include/libcx/__old/` e' l'archivio del codice deprecato, IN SOLA LETTURA. Per non sprecare token,
+  escluderlo dalle ricerche e non leggerlo salvo richiesta esplicita di confrontare una vecchia
+  implementazione. NON modificare, riallineare, rinominare, formattare, compilare o testare i file
+  dell'archivio. Questo vale anche per include, call site, test e benchmark dopo cambi di API in `base`.
+  Quando riprendiamo un modulo lo sviluppiamo fuori dall'archivio, partendo dal codice di Odin.
+
+  I moduli storici si trovano direttamente in `include/libcx/__old/`, insieme alle sottocartelle
+  `test/` e `bench/` dei vecchi test e benchmark. Niente prefisso `__` sui nomi interni.
+  Solo se coesistono due versioni, la precedente ha suffisso `_old` (es. `arr/multi_array.hh`
+  e `arr/multi_array_old.hh`).
+
 - Alternativa moderna alla standard library di `C++` che non si preoccupa della retrocompatibilita' e che
   utilizza le feature degli ultimi standard.
 
@@ -62,7 +77,7 @@ Progetto `libcx` ovvero libreria `C+`, con un singolo `+`.
   rispettando ovviamente la licenza del codice originale.
 
 - OBBLIGATORIO: abbiamo scaricato e ripulito la repo di `Odin` e l'abbiamo messa in locale nella root del
-  progetto, nella directory `./odin_novers/`. Li' troviamo la standard library in `core/` e `base/` ed il
+  progetto, nella directory `./odin__novers/`. Li' troviamo la standard library in `core/` e `base/` ed il
   source code del compilatore in `src/`, che essendo scritto in `C++` puo' essere anch'esso una fonte di
   ispirazione. Riferirsi costantemente ad entrambi.
 
@@ -83,16 +98,7 @@ Progetto `libcx` ovvero libreria `C+`, con un singolo `+`.
 
   Non modificare e non versionare la codebase di `Odin`.
 
-- Il progetto era gia' in corso di sviluppo ma parecchie cose sono ora discontinue, altre sono ancora in
-  fase di prototipo e altre andrebbero sottoposte a pesante refactor, quindi consideriamo tutto quanto
-  deprecato e riprendiamo fondamentalmente da zero. Siamo liberi di cambiare tutto quanto e' presente senza
-  alcun vincolo, in particolare se discosta dal nostro riferimento, ovvero `Odin`. Al momento manteniamo il
-  codice discontinuo nel progetto come ispirazione per alcune scelte che si sono rivelate corrette, ma per
-  sicurezza andranno sempre questionate e messe a confronto con il nostro vero punto fisso: la standard
-  library di `Odin`. Ripetiamo: dobbiamo semplicemente tradurre le implementazioni di `Odin` in `cplus` senza
-  inventarci nulla. Di task in task decideremo se e cosa salvare delle implementazioni deprecate.
-
-  Non siamo tenuti a preservare le vecchie API, le vecchie rappresentazioni o le vecchie semantiche.
+- Non siamo tenuti a preservare le vecchie API, le vecchie rappresentazioni o le vecchie semantiche.
   Non manteniamo due implementazioni o due API per fare la stessa cosa solo per garantire la compatibilita'
   con il codice precedente.
 

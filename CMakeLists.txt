@@ -78,14 +78,6 @@ target_compile_features(libcx INTERFACE cxx_std_23)
 find_package(Threads REQUIRED)
 target_link_libraries(libcx INTERFACE Threads::Threads)
 
-add_executable(bench_fmt EXCLUDE_FROM_ALL bench/bench_fmt.cc)
-target_link_libraries(bench_fmt PRIVATE libcx)
-target_compile_options(bench_fmt PRIVATE ${CFLAGS})
-
-add_executable(bench_array_growth EXCLUDE_FROM_ALL bench/bench_array_growth.cc)
-target_link_libraries(bench_array_growth PRIVATE libcx)
-target_compile_options(bench_array_growth PRIVATE ${CFLAGS})
-
 add_executable(bench_mem_copy EXCLUDE_FROM_ALL bench/bench_mem_copy.cc)
 target_link_libraries(bench_mem_copy PRIVATE libcx)
 target_compile_options(bench_mem_copy PRIVATE ${CFLAGS})
@@ -120,17 +112,4 @@ if(BUILD_TESTING)
   target_sources(test_base PRIVATE test/test_base_peer.cc)
   libcx_add_test(test_map test/test_map.cc)
   libcx_add_test(test_soa test/test_soa.cc)
-  libcx_add_test(test_memory test/test_memory.cc)
-  libcx_add_test(test_foundation test/test_foundation.cc)
-  set_tests_properties(test_foundation PROPERTIES TIMEOUT 30)
-  libcx_add_test(test_dynamic_array test/test_dynamic_array.cc)
-  libcx_add_test(test_io test/test_io.cc)
-  libcx_add_test(test_string test/test_string.cc)
-  libcx_add_test(test_fmt test/test_fmt.cc)
-  set_tests_properties(test_io PROPERTIES TIMEOUT 30)
-  libcx_add_test(test_array_local include/libcx/arr/test_array.cc)
-  target_compile_definitions(test_array_local PRIVATE
-    CX_TEST_DYNAMIC_ARRAY CX_TEST_INLINE_ARRAY CX_TEST_STATIC_ARRAY
-    CX_TEST_SLICE CX_TEST_MULTI_ARRAY
-  )
 endif()
