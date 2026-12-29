@@ -104,39 +104,39 @@ cons fn as_string(cstring16 s) noexce -> string16
 }
 
 /** Views the bytes of a string as a read-only slice. **/
-cons fn as_bytes(string s) noexce -> Slice<u8 const>
+cons fn as_bytes(string s) noexce -> slice<u8 const>
 {
     return {s.buf, s.len};
 }
 
 /** Views the code units of a string as a read-only slice. **/
-cons fn as_units(string16 s) noexce -> Slice<u16 const>
+cons fn as_units(string16 s) noexce -> slice<u16 const>
 {
     return {s.buf, s.len};
 }
 
 /** Returns a view of the half-open byte range `[lo, hi)`. **/
-cons fn slice(string s, ssize lo, ssize hi) noexce -> string
+cons fn slice_of(string s, ssize lo, ssize hi) noexce -> string
 {
-    auto part = slice(as_bytes(s), lo, hi);
+    auto part = slice_of(as_bytes(s), lo, hi);
     return {part.buf, part.len};
 }
 
 /** Returns a view of the half-open code-unit range `[lo, hi)`. **/
-cons fn slice(string16 s, ssize lo, ssize hi) noexce -> string16
+cons fn slice_of(string16 s, ssize lo, ssize hi) noexce -> string16
 {
-    auto part = slice(as_units(s), lo, hi);
+    auto part = slice_of(as_units(s), lo, hi);
     return {part.buf, part.len};
 }
 
 /** Copies as many bytes as fit in `dst`. **/
-fn copy(Slice<u8> dst, string src) noexce -> ssize
+fn copy(slice<u8> dst, string src) noexce -> ssize
 {
     return copy(dst, as_bytes(src));
 }
 
 /** Copies as many UTF-16 code units as fit in `dst`. **/
-fn copy(Slice<u16> dst, string16 src) noexce -> ssize
+fn copy(slice<u16> dst, string16 src) noexce -> ssize
 {
     return copy(dst, as_units(src));
 }

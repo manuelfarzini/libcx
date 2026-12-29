@@ -109,12 +109,12 @@ cons fn bench_sample_count(ssize variants, ssize rotations) noexce -> ssize
     - The samples written, in measurement order. Warm-up batches are excluded.
 **/
 fn bench_run(
-    Slice<BenchVariant const>  variants,
+    slice<BenchVariant const>  variants,
     mutaptr                    data,
-    Slice<BenchSample>         samples,
+    slice<BenchSample>         samples,
     BenchOptions               opts      =  {},
     BenchSetupProc             setup     =  null
-) noexce -> Slice<BenchSample> {
+) noexce -> slice<BenchSample> {
     ssize count = bench_sample_count(variants.len, opts.rotations);
     cx_assert(samples.len >= count && opts.target_ns > 0 && opts.max_calls > 0);
     cx_assert(opts.cooldown_ms != u32(-1));
@@ -157,7 +157,7 @@ fn bench_run(
             samples.buf[round * variants.len + position] = sample;
         }
     }
-    return slice_ptr(samples.buf, count);
+    return slice_from(samples.buf, count);
 }
 
 /**
@@ -165,7 +165,7 @@ fn bench_run(
     @req
     - `samples` contains measured operations for `variant`, with positive total elapsed time.
 **/
-fn bench_stats(Slice<BenchSample const> samples, ssize variant) noexce -> BenchStats
+fn bench_stats(slice<BenchSample const> samples, ssize variant) noexce -> BenchStats
 {
     f64 calls = 0;
     f64 elapsed = 0;

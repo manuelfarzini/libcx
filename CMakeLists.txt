@@ -94,6 +94,10 @@ add_executable(bench_map EXCLUDE_FROM_ALL bench/bench_map.cc)
 target_link_libraries(bench_map PRIVATE libcx)
 target_compile_options(bench_map PRIVATE ${CFLAGS})
 
+add_executable(bench_soa EXCLUDE_FROM_ALL bench/bench_soa.cc)
+target_link_libraries(bench_soa PRIVATE libcx)
+target_compile_options(bench_soa PRIVATE ${CFLAGS})
+
 #-- TESTS --#
 
 if(BUILD_TESTING)
@@ -115,6 +119,7 @@ if(BUILD_TESTING)
   libcx_add_test(test_base test/test_base.cc)
   target_sources(test_base PRIVATE test/test_base_peer.cc)
   libcx_add_test(test_map test/test_map.cc)
+  libcx_add_test(test_soa test/test_soa.cc)
   libcx_add_test(test_memory test/test_memory.cc)
   libcx_add_test(test_foundation test/test_foundation.cc)
   set_tests_properties(test_foundation PROPERTIES TIMEOUT 30)

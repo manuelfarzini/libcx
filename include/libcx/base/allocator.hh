@@ -52,7 +52,7 @@ using AllocProc = proc (*)(
     mutaptr    old_ptr,
     ssize      old_size,
     SourceLoc  loc
-) noexce -> Res<Slice<u8>, AllocError>;
+) noexce -> Res<slice<u8>, AllocError>;
 
 /** A handle pairing an allocator procedure and its state. **/
 struct Allocator
@@ -63,7 +63,7 @@ struct Allocator
 
 fn _mem_alloc_bytes(
     Allocator alc, AllocMode mode, ssize size, ssize align, SourceLoc loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     cx_assert(size >= 0 && is_power_of_two(align));
     if (size == 0) {
         return {{}, none};
@@ -75,14 +75,14 @@ fn _mem_alloc_bytes(
 /** Allocates an aligned, zeroed region. **/
 fn mem_alloc_bytes(
     Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     return _mem_alloc_bytes(alc, AllocMode_Alloc, size, align, loc);
 }
 
 /** Allocates an aligned region without requesting zeroing. **/
 fn mem_alloc_bytes_non_zeroed(
     Allocator alc, ssize size, ssize align = DEF_ALIGN, SourceLoc loc = source_location()
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     return _mem_alloc_bytes(alc, AllocMode_AllocNonZeroed, size, align, loc);
 }
 
@@ -132,7 +132,7 @@ fn mem_free_size(
 
 /** Releases an entire allocation represented by `bytes`. **/
 fn mem_free_bytes(
-    Allocator alc, Slice<u8> bytes, SourceLoc loc = source_location()
+    Allocator alc, slice<u8> bytes, SourceLoc loc = source_location()
 ) noexce -> AllocError {
     return mem_free_size(alc, bytes.buf, bytes.len, loc);
 }
@@ -172,7 +172,7 @@ fn _mem_resize_bytes(
     ssize      new_size,
     ssize      align,
     SourceLoc  loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     cx_assert(new_size >= 0 && is_power_of_two(align));
     auto alloc_mode = mode == AllocMode_Resize ? AllocMode_Alloc : AllocMode_AllocNonZeroed;
     if (!ptr) {
@@ -226,7 +226,7 @@ fn mem_resize_bytes(
     ssize      new_size,
     ssize      align     =  DEF_ALIGN,
     SourceLoc  loc       =  source_location()
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     return _mem_resize_bytes(alc, AllocMode_Resize, ptr, old_size, new_size, align, loc);
 }
 
@@ -238,7 +238,7 @@ fn mem_resize_bytes_non_zeroed(
     ssize      new_size,
     ssize      align     =  DEF_ALIGN,
     SourceLoc  loc       =  source_location()
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     return _mem_resize_bytes(alc, AllocMode_ResizeNonZeroed, ptr, old_size, new_size, align, loc);
 }
 
@@ -302,7 +302,7 @@ fn _heap_free(mutaptr ptr) noexce -> AllocError
     return none;
 }
 
-fn _heap_alloc_aligned(ssize size, ssize align, b32 zero) noexce -> Res<Slice<u8>, AllocError>
+fn _heap_alloc_aligned(ssize size, ssize align, b32 zero) noexce -> Res<slice<u8>, AllocError>
 {
     align = max2(align, PTR_ALIGN);
     ssize overhead = PTR_SIZE + (align - 1);
@@ -327,11 +327,11 @@ fn _heap_free_aligned(mutaptr ptr) noexce -> AllocError
 
 fn _heap_resize_aligned(
     mutaptr ptr, ssize old_size, ssize size, ssize align, b32 zero
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     mutaptr base;
     mem_copy_no_over(mutaptr(&base), ptr_sub(ptr, PTR_SIZE), PTR_SIZE);
 
-    Slice<u8> bytes;
+    slice<u8> bytes;
     if (align <= PTR_ALIGN && uptr(ptr) - uptr(base) == uptr(PTR_SIZE)) {
         // The payload stays at a fixed offset even if the native heap moves the block.
         if (size > MAX_SSIZE - PTR_SIZE) {
@@ -361,7 +361,7 @@ fn _heap_resize_aligned(
 
 fn _heap_allocator_proc(
     mutaptr, AllocMode mode, ssize size, ssize align, mutaptr ptr, ssize old_size, SourceLoc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     switch (mode) {
         case AllocMode_Alloc:
         case AllocMode_AllocNonZeroed:
@@ -396,7 +396,7 @@ cons fn default_allocator() noexce -> Allocator
 
 fn _nil_allocator_proc(
     mutaptr, AllocMode mode, ssize size, ssize, mutaptr, ssize, SourceLoc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     switch (mode) {
         case AllocMode_Free:
             return {{}, none};
@@ -422,7 +422,7 @@ cons fn nil_allocator() noexce -> Allocator
 
 fn _panic_allocator_proc(
     mutaptr, AllocMode mode, ssize size, ssize, mutaptr ptr, ssize, SourceLoc loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     switch (mode) {
         case AllocMode_QueryFeatures:
             *cast(bit_set<AllocMode>*, ptr) = bit_set_of(AllocMode_QueryFeatures);
@@ -522,7 +522,7 @@ fn _arena_release_block(_Arena& arena, SourceLoc loc) noexce -> AllocError
 
 fn _arena_alloc(
     _Arena& arena, ssize size, ssize align, SourceLoc loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     auto block = arena.block;
     auto padding = block ? ssize(-uptr(block->base + block->used) & uptr(align - 1)) : 0;
     if (!block || padding > block->cap - block->used ||
@@ -546,7 +546,7 @@ fn _arena_alloc(
 
 fn _arena_resize(
     _Arena& arena, mutaptr ptr, ssize old_size, ssize size, ssize align, SourceLoc loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     if (is_aligned(ptr, align)) {
         if (size <= old_size) {
             return {byte_slice(ptr, size), none};
@@ -589,7 +589,7 @@ fn _default_temp_allocator_proc(
     mutaptr    ptr,
     ssize      old_size,
     SourceLoc  loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     auto& arena = cast(DefaultTempAllocator*, data)->arena;
     switch (mode) {
         case AllocMode_Alloc:

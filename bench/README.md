@@ -928,6 +928,44 @@ pixi run python tool/bench_generate_svg.py bench/results/bench_mem_copy_random.c
 
 </details>
 
+## Structure of Arrays
+
+```sh
+CXX=clang++ cmake -S . -B build/soa -DCMAKE_BUILD_TYPE=Release
+cmake --build build/soa --target bench_soa
+build/soa/bin/bench_soa
+```
+
+[`bench_soa.cc`](bench_soa.cc) compares AoS with tightly packed columns and
+Odin's staggered layout. Both SOA variants use the same `cx_restrict` update
+kernel. The homogeneous case increments every `f32`; the particle case updates
+positions from velocities without accessing IDs or flags. The growth case
+includes allocation, doubling capacity at 25% occupancy, and release or reset.
+
+One Apple M1 Pro run, macOS ARM64, Clang 23.1.7, `-O3 -DNDEBUG`, two balanced
+rotations. Mean ns/row; lower is better. The cost of the packed layout depends
+strongly on column stride and number of columns accessed together.
+
+| Workload | Rows | AoS | Packed SOA | Staggered SOA |
+| --- | ---: | ---: | ---: | ---: |
+| Particles | 4096 | 0.478 | 0.315 | 0.318 |
+| 16 fields | 1024 | 1.455 | 1.606 | 1.601 |
+| 16 fields | 1152 | 1.445 | 1.593 | 1.589 |
+| 16 fields | 4096 | 1.540 | 20.929 | 2.102 |
+| 32 fields | 4096 | 3.070 | 48.681 | 4.018 |
+
+Flat `f32` interleaving, ns/frame. `auto` is the compiler-vectorized loop;
+`4x4` is the reference block transpose. The Apple Silicon path in `interleave`
+groups stores by frame for 6 and 8 channels. For 2–4 channels the compiler
+already emits NEON `ld2`/`ld3`/`ld4` and `st2`/`st3`/`st4` for the two directions.
+
+| Channels | Frames | Scalar | Auto | 4×4 | `interleave` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 128 | 1.082 | 0.601 | 0.534 | 0.453 |
+| 6 | 1024 | 0.992 | 0.612 | 0.550 | 0.459 |
+| 8 | 128 | 1.441 | 0.816 | 0.736 | 0.738 |
+| 8 | 1024 | 1.334 | 0.819 | 0.671 | 0.670 |
+
 ## Array growth
 
 ```sh

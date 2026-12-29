@@ -17,7 +17,7 @@ namespace cx {
 
 /** An array containing exactly `n` inline elements. **/
 template<PassiveType E, ssize n> with (n >= 0)
-struct StaticArray
+struct array_static
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
     glob cons ssize cap = n;
@@ -37,7 +37,7 @@ struct StaticArray
 };
 
 template<PassiveType E>
-struct StaticArray<E, 0>
+struct array_static<E, 0>
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
     glob cons ssize cap = 0;
@@ -50,7 +50,7 @@ struct StaticArray<E, 0>
     - `len` is in the range [0, `n`].
 **/
 template<PassiveType E, ssize n> with (n >= 0 && !is_cv<E>)
-struct InlineArray
+struct array_inline
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
     glob cons ssize cap = n;
@@ -71,7 +71,7 @@ struct InlineArray
 };
 
 template<PassiveType E> with (!is_cv<E>)
-struct InlineArray<E, 0>
+struct array_inline<E, 0>
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
     glob cons ssize cap = 0;
@@ -93,7 +93,7 @@ struct InlineArray<E, 0>
     - Changing capacity may invalidate all pointers and slices into the array.
 **/
 template<StorageType E>
-struct Array
+struct array
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
     E*         buf;
@@ -114,9 +114,9 @@ struct Array
     }
 };
 
-CX_DEF_CONCEPT(StaticArray, is_static_array, SomeStaticArray, (typename E, ssize n), (E, n));
-CX_DEF_CONCEPT(InlineArray, is_inline_array, SomeInlineArray, (typename E, ssize n), (E, n));
-CX_DEF_CONCEPT(Array, is_dynamic_array, SomeDynamicArray, (typename E), (E));
+CX_DEF_CONCEPT(array_static, is_static_array, SomeStaticArray, (typename E, ssize n), (E, n));
+CX_DEF_CONCEPT(array_inline, is_inline_array, SomeInlineArray, (typename E, ssize n), (E, n));
+CX_DEF_CONCEPT(array, is_dynamic_array, SomeDynamicArray, (typename E), (E));
 
 template<typename T> concept SomeFlexArray = SomeInlineArray<T> || SomeDynamicArray<T>;
 template<typename T> concept SomeArray = SomeStaticArray<T> || SomeFlexArray<T>;
@@ -175,16 +175,16 @@ cons fn reverse(A& a) noexce -> auto
 
 /** Views all logical elements, preserving constness. **/
 template<SomeArray A>
-cons fn slice(A& a) noexce -> auto
+cons fn slice_of(A& a) noexce -> auto
 {
-    return slice_ptr(raw_data(a), len(a));
+    return slice_from(raw_data(a), len(a));
 }
 
 /** Views the half-open element range `[lo, hi)`. **/
 template<SomeArray A>
-cons fn slice(A& a, ssize lo, ssize hi) noexce -> auto
+cons fn slice_of(A& a, ssize lo, ssize hi) noexce -> auto
 {
-    return slice(slice(a), lo, hi);
+    return slice_of(slice_of(a), lo, hi);
 }
 
 template<SomeFlexArray A>
@@ -199,7 +199,7 @@ cons fn _rep_ok(A const& a) noexce -> b32
 }
 
 template<StorageType E>
-fn _array_resize_cap(Array<E>& a, ssize cap, AllocMode mode, SourceLoc loc) noexce -> AllocError
+fn _array_resize_cap(array<E>& a, ssize cap, AllocMode mode, SourceLoc loc) noexce -> AllocError
 {
     if (cap > MAX_SSIZE / size_of(E)) {
         return AllocError_Exhausted;
@@ -215,7 +215,7 @@ fn _array_resize_cap(Array<E>& a, ssize cap, AllocMode mode, SourceLoc loc) noex
 }
 
 template<StorageType E>
-fn _array_reserve(Array<E>& arr, ssize cap, AllocMode mode, SourceLoc loc) noexce -> AllocError
+fn _array_reserve(array<E>& arr, ssize cap, AllocMode mode, SourceLoc loc) noexce -> AllocError
 {
     cx_assert(_rep_ok(arr));
     if (cap < 0) {
@@ -229,21 +229,21 @@ fn _array_reserve(Array<E>& arr, ssize cap, AllocMode mode, SourceLoc loc) noexc
 
 /** Grows capacity to at least `cap`, leaving the length unchanged. **/
 template<StorageType E>
-fn reserve(Array<E>& arr, ssize cap, SourceLoc loc = source_location()) noexce -> AllocError
+fn reserve(array<E>& arr, ssize cap, SourceLoc loc = source_location()) noexce -> AllocError
 {
     return _array_reserve(arr, cap, AllocMode_Resize, loc);
 }
 
 template<StorageType E>
 fn reserve_non_zeroed(
-    Array<E>& arr, ssize cap, SourceLoc loc = source_location()
+    array<E>& arr, ssize cap, SourceLoc loc = source_location()
 ) noexce -> AllocError {
     return _array_reserve(arr, cap, AllocMode_ResizeNonZeroed, loc);
 }
 
 /** Changes the length, treating a negative length as zero and zeroing newly exposed elements. **/
 template<StorageType E>
-fn resize(Array<E>& arr, ssize new_len, SourceLoc loc = source_location()) noexce -> AllocError
+fn resize(array<E>& arr, ssize new_len, SourceLoc loc = source_location()) noexce -> AllocError
 {
     cx_assert(_rep_ok(arr));
     ssize old_cap = arr.cap;
@@ -260,7 +260,7 @@ fn resize(Array<E>& arr, ssize new_len, SourceLoc loc = source_location()) noexc
 
 template<StorageType E>
 fn resize_non_zeroed(
-    Array<E>& arr, ssize new_len, SourceLoc loc = source_location()
+    array<E>& arr, ssize new_len, SourceLoc loc = source_location()
 ) noexce -> AllocError {
     new_len = max2(new_len, ssize(0));
     auto err = reserve_non_zeroed(arr, new_len, loc) or_return err;
@@ -270,7 +270,7 @@ fn resize_non_zeroed(
 
 /** Changes the length, clamping it to `[0, n]` and zeroing newly exposed elements. **/
 template<PassiveType E, ssize n>
-fn resize(InlineArray<E, n>& arr, ssize new_len) noexce -> b32
+fn resize(array_inline<E, n>& arr, ssize new_len) noexce -> b32
 {
     cx_assert(_rep_ok(arr));
     new_len = clamp(new_len, ssize(0), n);
@@ -282,7 +282,7 @@ fn resize(InlineArray<E, n>& arr, ssize new_len) noexce -> b32
 }
 
 template<PassiveType E, ssize n>
-fn resize_non_zeroed(InlineArray<E, n>& arr, ssize new_len) noexce -> b32
+fn resize_non_zeroed(array_inline<E, n>& arr, ssize new_len) noexce -> b32
 {
     cx_assert(_rep_ok(arr));
     arr.len = clamp(new_len, ssize(0), n);
@@ -297,7 +297,7 @@ fn resize_non_zeroed(InlineArray<E, n>& arr, ssize new_len) noexce -> b32
 **/
 template<StorageType E>
 fn shrink(
-    Array<E>& a, ssize cap = -1, SourceLoc loc = source_location()
+    array<E>& a, ssize cap = -1, SourceLoc loc = source_location()
 ) noexce -> Res<b32, AllocError> {
     cx_assert(_rep_ok(a));
     cap = cap < 0 ? a.len : cap;
@@ -319,7 +319,7 @@ cons fn clear(A& a) noexce -> void
 odef cons ssize DEFAULT_ARRAY_CAP = 8;
 
 template<StorageType E>
-fn _array_grow(Array<E>& a, ssize count, ssize extra, SourceLoc loc) noexce -> AllocError
+fn _array_grow(array<E>& a, ssize count, ssize extra, SourceLoc loc) noexce -> AllocError
 {
     cons ssize limit = MAX_SSIZE / size_of(E);
     if (count > limit - a.len) {
@@ -334,7 +334,7 @@ fn _array_grow(Array<E>& a, ssize count, ssize extra, SourceLoc loc) noexce -> A
 }
 
 template<StorageType E>
-fn _array_source_offset(Array<E> const& a, E const* src, ssize count) noexce -> ssize
+fn _array_source_offset(array<E> const& a, E const* src, ssize count) noexce -> ssize
 {
     uptr offset = uptr(src) - uptr(a.buf);
     if (offset >= uptr(a.len) * size_of(E)) {
@@ -348,7 +348,7 @@ fn _array_source_offset(Array<E> const& a, E const* src, ssize count) noexce -> 
 /** Appends one element, growing capacity if needed. **/
 template<StorageType E>
 fn append(
-    Array<E>& a, E value, SourceLoc loc = source_location()
+    array<E>& a, E value, SourceLoc loc = source_location()
 ) noexce -> Res<ssize, AllocError> {
     cx_assert(_rep_ok(a));
     if (a.len == a.cap) {
@@ -366,7 +366,7 @@ fn append(
 **/
 template<StorageType E, typename F>
 fn append(
-    Array<E>& a, Slice<F> values, SourceLoc loc = source_location()
+    array<E>& a, slice<F> values, SourceLoc loc = source_location()
 ) noexce -> Res<ssize, AllocError> with (is_same<E, NoCv<F>>) {
     cx_assert(_rep_ok(a));
     E const* src = values.buf;
@@ -388,7 +388,7 @@ fn append(
 
 /** Appends the elements that fit, returning their count. **/
 template<PassiveType E, ssize n, typename F>
-fn append(InlineArray<E, n>& a, Slice<F> values) noexce -> ssize with (is_same<E, NoCv<F>>)
+fn append(array_inline<E, n>& a, slice<F> values) noexce -> ssize with (is_same<E, NoCv<F>>)
 {
     cx_assert(_rep_ok(a));
     ssize count = min2(values.len, n - a.len);
@@ -399,7 +399,7 @@ fn append(InlineArray<E, n>& a, Slice<F> values) noexce -> ssize with (is_same<E
 
 /** Appends one element if it fits. **/
 template<PassiveType E, ssize n>
-fn append(InlineArray<E, n>& a, E value) noexce -> ssize
+fn append(array_inline<E, n>& a, E value) noexce -> ssize
 {
     cx_assert(_rep_ok(a));
     if (a.len == n) {
@@ -412,21 +412,21 @@ fn append(InlineArray<E, n>& a, E value) noexce -> ssize
 
 /** Appends the bytes of a string to a dynamic byte array. **/
 fn append(
-    Array<u8>& a, string value, SourceLoc loc = source_location()
+    array<u8>& a, string value, SourceLoc loc = source_location()
 ) noexce -> Res<ssize, AllocError> {
     return append(a, as_bytes(value), loc);
 }
 
 /** Appends the bytes of a string that fit in an inline byte array. **/
 template<ssize n>
-fn append(InlineArray<u8, n>& a, string value) noexce -> ssize
+fn append(array_inline<u8, n>& a, string value) noexce -> ssize
 {
     return append(a, as_bytes(value));
 }
 
 /** Extends the array by one zeroed element. **/
 template<StorageType E>
-fn append_nothing(Array<E>& a, SourceLoc loc = source_location()) noexce -> Res<ssize, AllocError>
+fn append_nothing(array<E>& a, SourceLoc loc = source_location()) noexce -> Res<ssize, AllocError>
 {
     if (a.len == MAX_SSIZE) {
         return {0, AllocError_Exhausted};
@@ -437,7 +437,7 @@ fn append_nothing(Array<E>& a, SourceLoc loc = source_location()) noexce -> Res<
 
 /** Appends a zeroed element if there is capacity. **/
 template<PassiveType E, ssize n>
-fn append_nothing(InlineArray<E, n>& a) noexce -> ssize
+fn append_nothing(array_inline<E, n>& a) noexce -> ssize
 {
     if (a.len == n) {
         return 0;
@@ -453,7 +453,7 @@ fn append_nothing(InlineArray<E, n>& a) noexce -> ssize
 **/
 template<StorageType E, typename F>
 fn inject_at(
-    Array<E>& a, ssize index, Slice<F> values, SourceLoc loc = source_location()
+    array<E>& a, ssize index, slice<F> values, SourceLoc loc = source_location()
 ) noexce -> Res<b32, AllocError> with (is_same<E, NoCv<F>>) {
     cx_assert(index >= 0);
     if (values.len == 0) {
@@ -479,7 +479,7 @@ fn inject_at(
 **/
 template<PassiveType E, ssize n, typename F>
 fn inject_at(
-    InlineArray<E, n>& a, ssize index, Slice<F> values
+    array_inline<E, n>& a, ssize index, slice<F> values
 ) noexce -> b32 with (is_same<E, NoCv<F>>) {
     cx_assert(index >= 0);
     if (values.len == 0) {
@@ -506,7 +506,7 @@ fn inject_at(
 **/
 template<StorageType E, typename F>
 fn assign_at(
-    Array<E>& a, ssize index, Slice<F> values, SourceLoc loc = source_location()
+    array<E>& a, ssize index, slice<F> values, SourceLoc loc = source_location()
 ) noexce -> Res<b32, AllocError> with (is_same<E, NoCv<F>>) {
     if (index < 0) {
         return {false, none};
@@ -533,7 +533,7 @@ fn assign_at(
 /** Assigns the elements that fit, extending the length if necessary. **/
 template<PassiveType E, ssize n, typename F>
 fn assign_at(
-    InlineArray<E, n>& a, ssize index, Slice<F> values
+    array_inline<E, n>& a, ssize index, slice<F> values
 ) noexce -> b32 with (is_same<E, NoCv<F>>) {
     if (index < 0 || index > n) {
         return false;
@@ -551,7 +551,7 @@ fn assign_at(
 template<SomeFlexArray A>
 fn inject_at(A& a, ssize index, ElemIn<A> value) noexce -> auto
 {
-    return inject_at(a, index, slice_ptr(&value, 1));
+    return inject_at(a, index, slice_from(&value, 1));
 }
 
 template<SomeFlexArray A>
@@ -562,7 +562,7 @@ fn assign_at(A& a, ssize index, ElemIn<A> value) noexce -> auto
             return b32(false);
         }
     }
-    return assign_at(a, index, slice_ptr(&value, 1));
+    return assign_at(a, index, slice_from(&value, 1));
 }
 
 /** Inserts the bytes of a string into a byte array. **/

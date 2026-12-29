@@ -19,5 +19,10 @@ freely, subject to the following restrictions:
 Porting notice
 
 The libcx headers allocator.hh, array.hh, builtin.hh, context.hh, hash.hh,
-map.hh, memory.hh, prelude.hh, slice.hh, and string.hh contain adapted
+map.hh, memory.hh, prelude.hh, slice.hh, soa.hh, and string.hh contain adapted
 translations of code from Odin's base/runtime (https://github.com/odin-lang/Odin).
+
+The SOA implementation also adapts the fixed-column layout from the Odin
+compiler (src/types.cpp). The runtime algorithms, including the 4x4 transpose
+in soa.hh and bench/bench_soa.cc, and the SOA tests in test/test_soa.cc are
+adapted from Odin revision 39feafa5f56b3b1e687b747eecf03ee82a72b631.

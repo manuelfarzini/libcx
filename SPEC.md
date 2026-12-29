@@ -71,11 +71,13 @@
   │   └── libcx/
   │       ├── base/
   │       │   ├── LICENSE.txt
+  │       │   ├── TODO.md
   │       │   ├── prelude.hh
   │       │   ├── trait.hh
   │       │   ├── concept.hh
   │       │   ├── iterator.hh
   │       │   ├── tuple.hh
+  │       │   ├── bit_set.hh
   │       │   ├── memory.hh
   │       │   ├── internal/
   │       │   │   └── memory.hh
@@ -83,6 +85,8 @@
   │       │   ├── context.hh
   │       │   ├── slice.hh
   │       │   ├── array.hh
+  │       │   ├── soa.hh
+  │       │   ├── map.hh
   │       │   ├── string.hh
   │       │   └── builtin.hh
   │       ├── mem/
@@ -119,7 +123,7 @@
   della libreria, analogamente a `base/runtime` di Odin: allocator, context, gestione della temporary
   memory, rappresentazioni fondamentali dei dati e primitive di allocazione.
 
-  `Tuple` e il relativo alias `Res` sono definiti in `base/tuple.hh`. I tipi di errore specifici dei vari
+  `tuple` e il relativo alias `Res` sono definiti in `base/tuple.hh`. I tipi di errore specifici dei vari
   domini sono definiti nei rispettivi moduli, non nella foundation.
 
 - Il modulo `mem/` ha lo scopo di contenere gli allocator e i meccanismi di memoria destinati all'utilizzo
@@ -310,7 +314,8 @@
 
 ## Naming
 
-- Tipi e concepts in `CamelCase`, funzioni, variabili, argomenti e campi in `snake_case`.
+- Tipi ordinari e concepts in `PascalCase` (`Context`, `Allocator`, `Distinct`, `AllocMode`,
+  `SomeArray`), funzioni, variabili, argomenti e campi in `snake_case`.
 
   - Se un `concept` insiste su una famiglia di tipi, utilizza il prefisso `Some`, e.g. `SomeArray`,
     `SomeIntegral`, `SomeSoa`. Può trattarsi sia di una famiglia di specializzazioni di un template
@@ -318,6 +323,10 @@
 
 - I tipi primitivi e quelli trattati come primitivi sono minuscoli: `s32`, `ssize`, `b32`, `mutaptr`,
   `readptr`, `string`, `string16`, `cstring`, `cstring16`, ecc.
+
+- Anche i tipi builtin di `cplus` sono minuscoli. Il nome della famiglia precede il qualificatore:
+  `array`, `array_static`, `array_inline`, `slice`, `map`, `tuple`, `bit_set`, `soa`, `soa_static`,
+  `soa_slice`. La convenzione non si estende ai tipi ausiliari, ad es. `SoaColumn`, né a `Res`.
 
 - Mantenere minuscoli anche gli alias fondamentali come `initls` e `dtype`.
 
@@ -332,6 +341,11 @@
   `bit_set_of(AllocMode_Alloc, AllocMode_Free)`. Preferire `_from` quando il valore è ricavato
   da una sorgente esistente. Usare altri nomi quando esprimono meglio la semantica.
   `cx_make` è invece il builtin per le operazioni che allocano storage tramite allocator.
+
+- Per lo slicing distinguiamo `slice_of(a)` e `slice_of(a, lo, hi)`, che usano i limiti logici
+  di una collezione, da `slice_from(ptr, count)`, che descrive storage esterno fornito dal chiamante.
+  Gli intervalli sono semiaperti, `[lo, hi)`. `slice_of` si applica anche a sottoviste, incluse
+  stringhe e SOA. Nessuna di queste operazioni alloca o copia elementi.
 
 - Le normali costanti di modulo sono in uppercase, e.g. `DEF_ALIGN`.
 
@@ -724,7 +738,7 @@
     template<typename E, typename S, typename Source>
     cons fn allocate_array_storage(
         Allocator alc, Source const* source, S requested_cap, ssize align = DEF_ALIGN
-    ) noexce -> Res<Array<E>, AllocError> with (
+    ) noexce -> Res<array<E>, AllocError> with (
         PassiveType<E> && SameAs<Plain<E>, Plain<Source>>
     ) {
     }
@@ -740,7 +754,7 @@
         S              requested_cap,
         ssize          requested_alignment,
         ssize          previous_allocation_size
-    ) noexce -> Res<Array<E>, AllocError> with (
+    ) noexce -> Res<array<E>, AllocError> with (
         PassiveType<E> && SameAs<Plain<E>, Plain<Source>>
     ) {
     }
@@ -845,7 +859,10 @@
   iteratori estraggono gli alias da un tipo; `elem_in(x)`, `size_in(x)` e le varianti per gli
   iteratori li estraggono dal tipo di un'espressione, senza valutarla.
 
-- Per `Map`, `KeyIn<T>`, `ValIn<T>`, `CKeyIn<T>` e `CValIn<T>` estraggono i tipi di chiave e
+- Nelle API generiche usare `ElemIn<T>`, `SizeIn<T>` e le altre utility di estrazione, invece di
+  accedere direttamente agli alias con `typename T::Elem` e simili.
+
+- Per `map`, `KeyIn<T>`, `ValIn<T>`, `CKeyIn<T>` e `CValIn<T>` estraggono i tipi di chiave e
   valore, rispettivamente senza e con `const`. Le macro `key_in(x)`, `val_in(x)`, `ckey_in(x)` e
   `cval_in(x)` li ricavano dal tipo di un'espressione senza valutarla. Come per `ElemIn`, i
   qualificatori cv/ref della mappa non modificano i tipi estratti.
@@ -1167,14 +1184,14 @@
 
   ```
   template<typename E>
-  struct Slice
+  struct slice
   {
       E*     buf;
       ssize  len;
   };
 
   template<typename E>
-  struct Array
+  struct array
   {
       E*         buf;
       ssize      len;
@@ -1182,7 +1199,7 @@
       Allocator  alc;
   };
 
-  Array<s32> a{};
+  array<s32> a{};
   // Inizializzazione, allocazione ed eventuale cleanup sono operazioni esplicite.
   ```
 
@@ -1341,6 +1358,12 @@
 - Non nascondere le limitazioni dei singoli allocator. Le operazioni di temporary memory e il relativo
   rollback sono espliciti, come le altre operazioni di allocazione.
 
+- `cx_delete` su storage allocato propaga l'errore del rilascio individuale, incluso
+  `AllocError_ModeNotImplemented`, anche per `map` e SOA. Durante una ricostruzione interna,
+  invece, un'arena può conservare il vecchio blocco fino al reset. Una ricostruzione SOA con
+  allocazione separata verifica prima tramite `QueryFeatures` la disponibilità di `Free` o
+  `FreeAll`. Il fallback generico di `mem_resize` richiede `Free`.
+
 ## Container e stringhe
 
 - Rappresentazioni semplici, passive, il più possibile aderenti a Odin. Free functions per le
@@ -1378,6 +1401,64 @@
   };
   ```
 
+### Tuple e Structure of Arrays
+
+- `tuple<Ts...>` è un aggregato piatto da 0 a 32 elementi, con campi `e00`…`e31`, in ordine.
+  Usare `get<I>(t)` o gli structured binding nativi. `get` su un temporaneo restituisce per valore;
+  per estrarre un array nativo da un temporaneo usare gli structured binding, evitando il decadimento
+  a un puntatore non più valido.
+
+- Una SOA ha da 1 a 32 colonne tipizzate, con length comune. Ogni tipo indicato è una colonna,
+  anche quando è a sua volta un aggregato. `ElemIn<S>` è la `tuple` dei tipi delle colonne.
+  - `soa<Ts...>`: una sola allocazione, una `tuple` di puntatori, `len`, `cap` e `alc`.
+  - `soa_static<N, Ts...>`: esattamente `N` righe, anche zero. Gli array sono interni, senza
+    puntatori alla propria rappresentazione. La copia dell'aggregato copia i dati.
+  - `soa_slice<Ts...>`: una `tuple` di puntatori e `len`. Una vista `const` conserva la mutabilità
+    di ciascuna colonna, mentre da un contenitore `const` si ottengono colonne di elementi `const`.
+
+- `column<I>(s)` restituisce una normale `slice`. `soa_zip` prende in prestito le colonne fino alla
+  length minima; `soa_unzip` restituisce una `tuple` di slice della stessa length. `row` raccoglie
+  una copia dei valori, `set_row` li scrive, `row_ptrs` e il range-for espongono i puntatori ai campi.
+  Non esiste un indirizzo contiguo dell'intera riga.
+
+  ```
+  soa_static<128, f32, f32, u32> particles{};
+  set_row(particles, 0, {1.0f, 2.0f, 42});
+  auto [xs, ys, ids] = soa_unzip(particles);
+  for (auto [x, y] : soa_zip(xs, ys)) {
+      *x += *y;
+  }
+  ```
+
+- Il layout mantiene l'ordine dei campi. La dinamica e le slice allocate allineano ogni colonna al
+  massimo allineamento dei campi, la statica all'allineamento del singolo campo. Come in Odin, per
+  ridurre i conflitti L1, le colonne distanti circa un multiplo di 4096 byte possono essere spostate
+  a slot di 128 byte, entro `min(size_colonna, 4096)` byte di padding aggiuntivo per colonna.
+  Una modifica della capacity può invalidare tutti i puntatori e le viste, anche a parità di base
+  o di dimensione complessiva dello storage.
+
+- `reserve` conserva le colonne fino alla vecchia capacity e azzera solo i nuovi slot.
+  `resize` azzera le righe appena esposte. Le varianti `_non_zeroed` omettono l'azzeramento.
+  `clear` si limita ad azzerare la length. `shrink` conserva le righe vive, senza troncamento;
+  restituisce `false, none` se la capacity richiesta è inferiore alla length o non riduce la capacity.
+  Un valore negativo richiede la riduzione alla length corrente.
+
+- `append` e `inject_at` accettano una sorgente esterna o una sottovista coerente delle righe vive
+  della destinazione: stesse colonne nello stesso ordine e stesso intervallo. Questo vale anche con
+  riallocazione e quando la sorgente attraversa il punto di inserimento. Se la crescita fallisce,
+  `append` multiplo utilizza gli slot disponibili e restituisce conteggio ed errore; `inject_at` lascia
+  intatta la collezione. L'append di una vista SOA, come in Odin, non azzera la capacità residua.
+
+- `copy` tra SOA ammette overlap tra colonne corrispondenti. Ogni colonna scritta dev'essere disgiunta
+  dalle altre destinazioni e dalle sorgenti non corrispondenti. Le colonne in sola lettura possono
+  coincidere. Le conversioni `copy` con slice di `tuple` o `array_static` richiedono storage disgiunto.
+  Per buffer interleaved di campioni omogenei, `interleave` e `deinterleave` restituiscono il numero
+  di frame completi trasferiti.
+
+- Una `soa_slice` può anche essere allocata esplicitamente con `cx_make`. In questo caso `cx_delete`
+  richiede l'intera vista originale e lo stesso allocator. Non rilasciare sottoviste, viste ottenute
+  da contenitori o zip di colonne indipendenti.
+
 ## Error handling
 
 - NON utilizziamo un tipo `ErrorCode` globale nei nuovi moduli. Ogni dominio definisce il proprio
@@ -1406,12 +1487,12 @@
   una tagged union. Non introdurre un sistema generico di composizione degli errori in assenza di una
   necessità concreta.
 
-- `Res` è un alias di `Tuple`, definito insieme a quest'ultima in `base/tuple.hh`, per esprimere più valori
+- `Res` è un alias di `tuple`, definito insieme a quest'ultima in `base/tuple.hh`, per esprimere più valori
   di ritorno, non una struct dedicata all'error handling.
 
   ```
   template<typename... Ts>
-  using Res = Tuple<Ts...>;
+  using Res = tuple<Ts...>;
   ```
 
 - Distinguere gli errori del programmatore dai fallimenti recuperabili e dalle operazioni per cui un
@@ -1540,7 +1621,7 @@
       - `s` refers to accessible storage.
   **/
   template<typename E>
-  cons fn at(Slice<E> s, ssize i) noexce -> E&
+  cons fn at(slice<E> s, ssize i) noexce -> E&
   {
       cx_assert(i >= 0 && i < s.len);
       return s.buf[i];
@@ -1664,7 +1745,7 @@
       - Copying the slice does not copy its elements.
   **/
   template<typename T>
-  struct Slice
+  struct slice
   {
       T*     buf;
       ssize  len;

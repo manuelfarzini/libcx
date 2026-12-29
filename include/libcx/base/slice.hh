@@ -20,7 +20,7 @@ namespace cx {
     - `len` is nonnegative.
 **/
 template<typename E> with (PassiveType<NoCv<E>> && !is_volatile<E>)
-struct Slice
+struct slice
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
     E*     buf;
@@ -33,40 +33,40 @@ struct Slice
     }
 };
 
-CX_DEF_CONCEPT(Slice, is_slice, SomeSlice, (typename E), (E));
+CX_DEF_CONCEPT(slice, is_slice, SomeSlice, (typename E), (E));
 
 template<typename E>
-cons fn len(Slice<E> s) noexce -> ssize
+cons fn len(slice<E> s) noexce -> ssize
 {
     return s.len;
 }
 
 template<typename E>
-cons fn cap(Slice<E> s) noexce -> ssize
+cons fn cap(slice<E> s) noexce -> ssize
 {
     return s.len;
 }
 
 template<typename E>
-cons fn raw_data(Slice<E> s) noexce -> E*
+cons fn raw_data(slice<E> s) noexce -> E*
 {
     return s.buf;
 }
 
 template<typename E>
-cons fn begin(Slice<E> s) noexce -> E*
+cons fn begin(slice<E> s) noexce -> E*
 {
     return s.buf;
 }
 
 template<typename E>
-cons fn end(Slice<E> s) noexce -> E*
+cons fn end(slice<E> s) noexce -> E*
 {
     return s.buf + s.len;
 }
 
 template<typename E>
-cons fn reverse(Slice<E> s) noexce -> ReverseRange<E*>
+cons fn reverse(slice<E> s) noexce -> ReverseRange<E*>
 {
     return {begin(s), end(s)};
 }
@@ -77,27 +77,34 @@ cons fn reverse(Slice<E> s) noexce -> ReverseRange<E*>
     - `count` is nonnegative and the range is accessible.
 **/
 template<typename E>
-cons fn slice_ptr(E* ptr, ssize count) noexce -> Slice<E>
+cons fn slice_from(E* ptr, ssize count) noexce -> slice<E>
 {
     cx_assert(count >= 0 && (count == 0 || ptr));
     return {ptr, count};
 }
 
-/** Views `size` bytes without changing their lifetime or representation. **/
-fn byte_slice(mutaptr ptr, ssize size) noexce -> Slice<u8>
+/** Preserves an existing view when slicing the entire collection. **/
+template<typename E>
+cons fn slice_of(slice<E> s) noexce -> slice<E>
 {
-    return slice_ptr(byteptr(ptr), size);
+    return s;
+}
+
+/** Views `size` bytes without changing their lifetime or representation. **/
+fn byte_slice(mutaptr ptr, ssize size) noexce -> slice<u8>
+{
+    return slice_from(byteptr(ptr), size);
 }
 
 /** Views `size` read-only bytes. **/
-fn byte_slice(readptr ptr, ssize size) noexce -> Slice<u8 const>
+fn byte_slice(readptr ptr, ssize size) noexce -> slice<u8 const>
 {
-    return slice_ptr(cast(u8 const*, ptr), size);
+    return slice_from(cast(u8 const*, ptr), size);
 }
 
 /** Returns a view of `s[lo:hi]`, with an exclusive upper bound. **/
 template<typename E>
-cons fn slice(Slice<E> s, ssize lo, ssize hi) noexce -> Slice<E>
+cons fn slice_of(slice<E> s, ssize lo, ssize hi) noexce -> slice<E>
 {
     cx_assert(lo >= 0 && lo <= hi && hi <= s.len);
     return {s.buf + lo, hi - lo};
@@ -105,7 +112,7 @@ cons fn slice(Slice<E> s, ssize lo, ssize hi) noexce -> Slice<E>
 
 /** Returns a view of the bytes of `s`. **/
 template<typename E>
-fn as_bytes(Slice<E> s) noexce -> auto
+fn as_bytes(slice<E> s) noexce -> auto
 {
     cx_assert(s.len <= MAX_SSIZE / size_of(E));
     if constexpr (is_const<E>) {
@@ -117,7 +124,7 @@ fn as_bytes(Slice<E> s) noexce -> auto
 
 /** Copies as many elements as fit in both slices, allowing overlap. **/
 template<typename E, typename F>
-fn copy(Slice<E> dst, Slice<F> src) noexce -> ssize with (!is_const<E> && is_same<E, NoCv<F>>)
+fn copy(slice<E> dst, slice<F> src) noexce -> ssize with (!is_const<E> && is_same<E, NoCv<F>>)
 {
     ssize count = min2(dst.len, src.len);
     mem_copy(dst.buf, src.buf, count);

@@ -6,7 +6,7 @@
 
 using namespace cx;
 
-using Table = Map<u64, u64>;
+using Table = map<u64, u64>;
 
 struct Workload
 {

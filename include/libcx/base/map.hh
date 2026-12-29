@@ -60,7 +60,7 @@ struct RawMap
     - With an arena that does not support individual release, old blocks live until reset.
 **/
 template<MapKey K, StorageType V>
-struct Map
+struct map
 {
     using Key = K;
     using Val = V;
@@ -68,7 +68,7 @@ struct Map
     RawMap raw;
 };
 
-CX_DEF_CONCEPT(Map, is_map, SomeMap, (typename K, typename V), (K, V));
+CX_DEF_CONCEPT(map, is_map, SomeMap, (typename K, typename V), (K, V));
 
 template<SomeMap M> using KeyIn = typename Plain<M>::Key;
 template<SomeMap M> using ValIn = typename Plain<M>::Val;
@@ -388,7 +388,7 @@ fn remove(M& m, CKeyIn<M>& key) noexce -> Res<KeyIn<M>, ValIn<M>> with (!is_cons
     auto stored_val = _map_cell_index(cast(MapCell<V> const*, s.vs), pos);
     if constexpr (is_array<V>) {
         Res<K, V> result{*stored_key, {}};
-        mem_copy_no_over(&result.b, stored_val, 1);
+        mem_copy_no_over(&get<1>(result), stored_val, 1);
         return result;
     } else {
         return {*stored_key, *stored_val};
@@ -844,7 +844,7 @@ struct MapIterator
 template<typename K, typename ValCell>
 fn operator*(MapIterator<K, ValCell> const& it) noexce -> auto
 {
-    return Tuple{_map_cell_index(it.ks, it.pos), _map_cell_index(it.vs, it.pos)};
+    return tuple{_map_cell_index(it.ks, it.pos), _map_cell_index(it.vs, it.pos)};
 }
 
 template<typename K, typename ValCell>

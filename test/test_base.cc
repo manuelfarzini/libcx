@@ -30,12 +30,12 @@ static_assert(!StorageType<s32 const>);
 static_assert(!is_implicit_lifetime<void>);
 static_assert(is_same<NoRef<s32 const&>, s32 const>);
 static_assert(is_same<TypeAtT<1, s32, u32>, u32>);
-static_assert(len(StaticArray<s32, 0>{}) == 0);
-static_assert(cap(InlineArray<s32, 0>{}) == 0);
-static_assert(SomeDynamicArray<Array<s32> const&> && !is_dynamic_array<Array<s32> const&>);
-static_assert(SomeStaticArray<StaticArray<u8, 2> const&>);
-static_assert(SomeInlineArray<InlineArray<u8, 2> const&>);
-static_assert(SomeSlice<Slice<u8 const> const&>);
+static_assert(len(array_static<s32, 0>{}) == 0);
+static_assert(cap(array_inline<s32, 0>{}) == 0);
+static_assert(SomeDynamicArray<array<s32> const&> && !is_dynamic_array<array<s32> const&>);
+static_assert(SomeStaticArray<array_static<u8, 2> const&>);
+static_assert(SomeInlineArray<array_inline<u8, 2> const&>);
+static_assert(SomeSlice<slice<u8 const> const&>);
 static_assert(is_cv<s32 const> && is_cv<s32 volatile> && is_cv<s32 const volatile>);
 static_assert(!is_cv<s32> && !is_cv<s32 const&>);
 static_assert(Cv<s32 const> && Const<s32 const> && Volatile<s32 volatile>);
@@ -76,7 +76,7 @@ struct TestMemberTypes
 
 cons fn _test_reverse() noexce -> bool
 {
-    StaticArray<s32, 3> values{{1, 2, 3}};
+    array_static<s32, 3> values{{1, 2, 3}};
     s32 order = 0;
     for (auto& value : reverse(values)) {
         order = order * 10 + value;
@@ -87,25 +87,25 @@ cons fn _test_reverse() noexce -> bool
     }
     auto const& immutable = values;
     static_assert(is_same<decltype(*begin(reverse(immutable))), s32 const&>);
-    static_assert(is_same<decltype(*begin(reverse(slice(values)))), s32&>);
+    static_assert(is_same<decltype(*begin(reverse(slice_of(values)))), s32&>);
     for (auto const& value : reverse(immutable)) {
         order += value;
     }
-    for (auto& value : reverse(slice(values))) {
+    for (auto& value : reverse(slice_of(values))) {
         value += 1;
     }
-    for (auto value : reverse(Slice<s32>{})) {
+    for (auto value : reverse(slice<s32>{})) {
         order += value;
     }
-    StaticArray<s32, 0> empty{};
+    array_static<s32, 0> empty{};
     for (auto value : reverse(empty)) {
         order += value;
     }
-    InlineArray<s32, 0> inline_empty{};
+    array_inline<s32, 0> inline_empty{};
     for (auto value : reverse(inline_empty)) {
         order += value;
     }
-    Array<s32> dynamic_empty{};
+    array<s32> dynamic_empty{};
     for (auto value : reverse(dynamic_empty)) {
         order += value;
     }
@@ -248,6 +248,28 @@ CX_TEST_DEFINE(base_assertions)
 #endif
 }
 
+template<typename T, T... I>
+struct TupleIndices {};
+
+template<ssize... I>
+comp fn _test_tuple_arity(TupleIndices<ssize, I...>) noexce -> bool
+{
+    auto t = tuple{I...};
+    static_assert(SomeTuple<declt(t)> && PassiveType<declt(t)>);
+    auto const& c = t;
+    ((get<I>(t) += 1), ...);
+    return len(c) == size_of...(I) && ((get<I>(c) == I + 1) && ...);
+}
+
+template<ssize... I>
+comp fn _test_tuple_arities(TupleIndices<ssize, I...>) noexce -> bool
+{
+    return (_test_tuple_arity(__make_integer_seq<TupleIndices, ssize, I>{}) && ...);
+}
+
+static_assert(_test_tuple_arities(__make_integer_seq<TupleIndices, ssize, 33>{}));
+static_assert(get<1>(Res<u32, ssize>{42, -1}) == -1);
+
 CX_TEST_DEFINE(base_foundation)
 {
     using CX_DISTINCT(UserID, u64);
@@ -266,10 +288,15 @@ CX_TEST_DEFINE(base_foundation)
     static_assert(is_same<elem_in(members), Elem> && is_same<size_in(members), Size>);
     static_assert(is_same<iter_in(members), Iter> && is_same<cter_in(members), Cter>);
     static_assert(is_same<rter_in(members), Rter> && is_same<crter_in(members), CRter>);
-    auto tuple = Tuple{7, 'a'};
-    auto& [value, letter] = tuple;
-    get<0>(tuple) = 2;
-    cx_assert_hard(value == 2 && letter == 'a' && len(tuple) == 2);
+    auto pair = tuple{7, 'a'};
+    auto& [value, letter] = pair;
+    get<0>(pair) = 2;
+    cx_assert_hard(value == 2 && letter == 'a' && len(pair) == 2);
+    tuple<s32[2], u8> native{{3, 5}, 7};
+    auto& [items, tag] = native;
+    static_assert(is_same<declt(get<0>(native)), s32 (&)[2]>);
+    get<0>(native)[1] = 9;
+    cx_assert_hard(items[1] == 9 && tag == native.e01);
 
     s32 order = 0;
     {
@@ -502,7 +529,7 @@ fn _test_allocator_proc(
     mutaptr    ptr,
     ssize      old_size,
     SourceLoc  loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     auto& state = *cast(TestAllocator*, data);
     if (mode == AllocMode_QueryFeatures && state.emulate_resize) {
         cx_assert_hard(!size && !align && ptr && !old_size);
@@ -587,7 +614,7 @@ CX_TEST_DEFINE(base_allocator_modes)
     cx_assert_hard(!released && !free_err && state.free_count == 3 && state.free_size == 40);
 
     state.emulate_resize = false;
-    auto [a, err] = cx_make_non_zeroed<Array<u8>>(3, 10, alc);
+    auto [a, err] = cx_make_non_zeroed<array<u8>>(3, 10, alc);
     cx_assert_hard(!err && a.len == 3 && a.cap == 10 && a[0] == 0xAA && a.buf[9] == 0xAA);
     cx_assert_hard(!resize_non_zeroed(a, 12) && a[9] == 0xAA && a[11] == 0xBB);
     cx_assert_hard(!resize(a, 2) && !resize(a, 18));
@@ -595,7 +622,7 @@ CX_TEST_DEFINE(base_allocator_modes)
         cx_assert_hard(a[i] == (i < 2 ? 0xAA : 0));
     }
     cx_assert_hard(!cx_delete(a));
-    auto [items, items_err] = cx_make_non_zeroed<Slice<u8>>(7, 64, alc);
+    auto [items, items_err] = cx_make_non_zeroed<slice<u8>>(7, 64, alc);
     cx_assert_hard(!items_err && is_aligned(items.buf, 64) && items[6] == 0xAA);
     cx_assert_hard(!cx_delete(items, alc));
     auto [item, item_err] = cx_new_non_zeroed<u8>(alc);
@@ -673,37 +700,37 @@ CX_TEST_DEFINE(base_collections)
     cx_assert_hard(!ptr_err && ptr->value == 0, "storage was value-initialized");
     cx_assert_hard(!cx_free(ptr));
 
-    StaticArray<s32, 4> a{{1, 2, 3, 4}};
-    cx_assert_hard(copy(slice(a, 1, 4), slice(a, 0, 3)) == 3);
+    array_static<s32, 4> a{{1, 2, 3, 4}};
+    cx_assert_hard(copy(slice_of(a, 1, 4), slice_of(a, 0, 3)) == 3);
     cx_assert_hard(a[0] == 1 && a[1] == 1 && a[2] == 2 && a[3] == 3);
-    InlineArray<s32, 4> fixed{};
-    cx_assert_hard(append(fixed, slice(a, 1, 4)) == 3);
-    cx_assert_hard(append(fixed, slice(a, 0, 2)) == 1 && !append(fixed, 7));
+    array_inline<s32, 4> fixed{};
+    cx_assert_hard(append(fixed, slice_of(a, 1, 4)) == 3);
+    cx_assert_hard(append(fixed, slice_of(a, 0, 2)) == 1 && !append(fixed, 7));
     cx_assert_hard(inject_at(fixed, 2, 9));
     cx_assert_hard(pop_front(fixed) == 1 && fixed[1] == 9);
     clear(fixed);
     cx_assert_hard(resize(fixed, 8) && fixed.len == 4 && fixed[1] == 0);
-    InlineArray<s32, 0> empty{};
+    array_inline<s32, 0> empty{};
     cx_assert_hard(append(empty, 1) == 0 && resize(empty, 10) && !get<1>(pop_safe(empty)));
 
     TestAllocator state{};
     Allocator alc{_test_allocator_proc, &state};
-    auto [d, make_err] = cx_make<Array<s32>>(0, 3, alc);
+    auto [d, make_err] = cx_make<array<s32>>(0, 3, alc);
     cx_assert_hard(!make_err && d.len == 0 && d.cap == 3);
     cx_assert_hard(get<0>(append(d, 99)) == 1);
     state.reject_alloc = true;
-    auto [count, append_err] = append(d, slice(a));
+    auto [count, append_err] = append(d, slice_of(a));
     cx_assert_hard(count == 2 && append_err == AllocError_Exhausted);
     cx_assert_hard(d.cap == 3 && d.len == 3 && d[0] == 99);
     cx_assert_hard(resize(d, 4) == AllocError_Exhausted && d.len == 3 && d[0] == 99);
     state.reject_alloc = false;
-    auto [copied, copy_err] = append(d, slice(d, 0, 2));
+    auto [copied, copy_err] = append(d, slice_of(d, 0, 2));
     cx_assert_hard(!copy_err && copied == 2 && d[3] == 99 && d[4] == 1);
     cx_assert_hard(!get<0>(shrink(d, 2)) && d.len == 5);
     cx_assert_hard(get<0>(shrink(d)) && d.cap == 5 && d.len == 5);
     cx_assert_hard(!cx_delete(d) && state.free_size == 5 * size_of(s32));
 
-    auto [s, slice_err] = cx_make<Slice<s32>>(7, 64, alc);
+    auto [s, slice_err] = cx_make<slice<s32>>(7, 64, alc);
     cx_assert_hard(!slice_err && is_aligned(s.buf, 64) && s[6] == 0);
     cx_assert_hard(!cx_delete(s, alc) && state.free_size == 7 * size_of(s32));
 }
@@ -713,13 +740,13 @@ CX_TEST_DEFINE(base_strings)
     char text[]{'a', '\0', 'b', '\0'};
     auto s = string_from_ptr(text, 3);
     cx_assert_hard(len(s) == 3 && len(cstring{text}) == 1);
-    cx_assert_hard(slice(s, 1, 3).buf[1] == 'b' && s != as_string(cstring{text}));
+    cx_assert_hard(slice_of(s, 1, 3).buf[1] == 'b' && s != as_string(cstring{text}));
     cx_assert_hard((cstring{} < cstring{""}) && (cstring{"hello"} == cstring{"hello"}));
     u16 a[]{0x0100, 0xD83D, 0xDE3A, 0};
     u16 b[]{0x0001, 0xD83D, 0xDE3A, 0};
     cx_assert_hard(as_string(cstring16{a}) > as_string(cstring16{b}));
     u16 out[3];
-    cx_assert_hard(copy(slice_ptr(out, 3), as_string(cstring16{a})) == 3 && out[2] == 0xDE3A);
+    cx_assert_hard(copy(slice_from(out, 3), as_string(cstring16{a})) == 3 && out[2] == 0xDE3A);
 }
 
 #if CX_SYSTEM_WIN

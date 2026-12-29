@@ -62,7 +62,7 @@ fn hash(Bytes<n, alignment> const& key, u64 seed) noexce -> u64
 namespace cx {
 
 using game::Probe;
-using Counts = Map<string, ssize>;
+using Counts = map<string, ssize>;
 using CX_DISTINCT(UserID, u64);
 
 struct Unhashed
@@ -77,7 +77,7 @@ fn operator==(Unhashed a, Unhashed b) noexce -> b32
 
 static_assert(MapKey<game::Entity> && MapKey<Probe> && MapKey<UserID>);
 static_assert(!MapKey<Unhashed> && !MapKey<s32[4]> && !MapKey<s32 const>);
-static_assert(!MapKey<Slice<u8>> && !MapKey<Array<s32>>);
+static_assert(!MapKey<slice<u8>> && !MapKey<array<s32>>);
 static_assert(MapKey<f32> && MapKey<f64> && MapKey<AllocMode> && MapKey<readptr>);
 static_assert(StorageType<Counts> && SomeMap<Counts const&> && size_of(Counts) == 32);
 static_assert(SameAs<Counts::Key, string> && SameAs<Counts::Val, ssize>);
@@ -87,8 +87,8 @@ static_assert(SameAs<CKeyIn<Counts const&>, string const>);
 static_assert(SameAs<CValIn<Counts const&>, ssize const>);
 static_assert(SameAs<key_in(Counts{}), string> && SameAs<val_in(Counts{}), ssize>);
 static_assert(SameAs<ckey_in(Counts{}), string const> && SameAs<cval_in(Counts{}), ssize const>);
-using ArrayValues = Map<u32, u8[4]>;
-using PointerValues = Map<u32, s32*>;
+using ArrayValues = map<u32, u8[4]>;
+using PointerValues = map<u32, s32*>;
 static_assert(SameAs<CValIn<ArrayValues>, u8 const[4]>);
 static_assert(SameAs<CValIn<PointerValues>, s32* const>);
 static_assert(SameAs<declt(get(Counts{}, string{})), ssize const*>);
@@ -128,7 +128,7 @@ CX_TEST_DEFINE(map_hash)
     cx_assert_hard(hash(UserID{17}, 43) == hash(u64(17), 43));
     cx_assert_hard(hash(+0.0, 42) == hash(-0.0f, 42));
     cx_assert_hard(hash(3.125f, 17) == hash(3.125, 17));
-    Map<f64, s32> floats{};
+    map<f64, s32> floats{};
     cx_assert_hard(!get<1>(insert(floats, -0.0, 7)));
     cx_assert_hard(!get<1>(insert(floats, +0.0, 8)));
     cx_assert_hard(len(floats) == 1 && *get(floats, -0.0) == 8);
@@ -136,13 +136,13 @@ CX_TEST_DEFINE(map_hash)
 
     char a[] = "abc";
     char b[] = "abc";
-    Map<char const*, s32> pointers{};
+    map<char const*, s32> pointers{};
     cx_assert_hard(!get<1>(insert(pointers, a, 17)));
     cx_assert_hard(!get<1>(insert(pointers, null, 18)));
     cx_assert_hard(!get(pointers, b) && *get(pointers, null) == 18);
     cx_assert_hard(!cx_delete(pointers));
 
-    Map<cstring, s32> cstrings{};
+    map<cstring, s32> cstrings{};
     cx_assert_hard(!get<1>(insert(cstrings, {a}, 7)));
     cx_assert_hard(*get(cstrings, {b}) == 7);
     cx_assert_hard(!get<1>(insert(cstrings, {}, 42)));
@@ -154,7 +154,7 @@ CX_TEST_DEFINE(map_hash)
     u16 y[]{'a', 'b', 'X', 'Y', 0};
     cx_assert_hard(hash(string16{x, 4}, 42) != hash(string16{y, 4}, 42));
     cx_assert_hard(hash(cstring16{x}, 42) == hash(string16{x, 4}, 42));
-    Map<string16, s32> wide{};
+    map<string16, s32> wide{};
     cx_assert_hard(!get<1>(insert(wide, {x, 4}, 11)));
     cx_assert_hard(!get<1>(insert(wide, {y, 4}, 22)));
     cx_assert_hard(*get(wide, {x, 4}) == 11 && *get(wide, {y, 4}) == 22);
@@ -167,7 +167,7 @@ CX_TEST_DEFINE(map_entries)
     {
         s32 value = 42;
     };
-    Map<game::Entity, Defaults> m{};
+    map<game::Entity, Defaults> m{};
     game::Entity a, b;
     mem_set(&a, 0xAA, size_of(a));
     mem_set(&b, 0xBB, size_of(b));
@@ -196,7 +196,7 @@ CX_TEST_DEFINE(map_entries)
     cx_assert_hard(!found_previous && !absent.id && fresh == get(m, a) && fresh->value == 11);
     cx_assert_hard(!cx_delete(m));
 
-    Map<u32, u8[4]> arrays{};
+    map<u32, u8[4]> arrays{};
     u8 bytes[]{1, 2, 3, 4};
     cx_assert_hard(!get<3>(entry(arrays, 7)));
     cx_assert_hard(!get<1>(insert(arrays, 7, bytes)));
@@ -209,7 +209,7 @@ CX_TEST_DEFINE(map_entries)
     cx_assert_hard(!cx_delete(arrays));
 
     // Both arguments refer to the entry displaced by this insertion.
-    Map<Probe, Probe> aliases{};
+    map<Probe, Probe> aliases{};
     cx_assert_hard(!get<1>(insert(aliases, {8, 1}, {23, 2})));
     auto [k0, v0, added0, err0] = entry(aliases, {9, 3});
     cx_assert_hard(!err0 && added0);
@@ -249,7 +249,7 @@ CX_TEST_DEFINE(map_entry_init)
         u32 const  id = ++serial;
         u32        count;
     };
-    Map<Probe, Value[2]> m{};
+    map<Probe, Value[2]> m{};
     Value pair[]{{11, 1}, {22, 2}};
     cx_assert_hard(!get<1>(insert(m, {8, 0}, pair)));
     cx_assert_hard(get<1>(upsert(m, {9, 1}, pair)) && !serial);
@@ -275,7 +275,7 @@ CX_TEST_DEFINE(map_entry_init)
 
 CX_TEST_DEFINE(map_tombstones)
 {
-    Map<Probe, u32> m{};
+    map<Probe, u32> m{};
     // Four pairs with distinct homes leave no physical empty slot at only 50% live load.
     for (u32 i = 0; i < 8; i += 2) {
         u64 code = i + 8;
@@ -325,7 +325,7 @@ CX_TEST_DEFINE(map_shift_wrap)
 {
     // Maintain 75% live load. At step 20 the new entry lands at slot 6, but the
     // backward shift through slots 7 and 0 eventually moves it again, to slot 5.
-    Map<Probe, u32> m{};
+    map<Probe, u32> m{};
     u64 random = 34523;
     Probe keys[6];
     for (u32 j = 0; j < count_of(keys); j += 1) {
@@ -348,7 +348,7 @@ CX_TEST_DEFINE(map_shift_wrap)
 template<typename K, typename V>
 fn _test_map_layout() noexce -> void
 {
-    Map<K, V> m{};
+    map<K, V> m{};
     for (u32 i = 0; i < 201; i += 1) {
         K key{};
         V val{};
@@ -385,7 +385,7 @@ CX_TEST_DEFINE(map_layout)
     using Wide = Bytes<256, 256>;
     _test_map_layout<Bytes<1>, Wide>();
     _test_map_layout<Wide, Bytes<3>>();
-    Map<u8, Wide> m{};
+    map<u8, Wide> m{};
     auto [p, err] = insert(m, 1, {});
     cx_assert_hard(!err && cap(m) == 8 && is_aligned(p, 256));
     auto s = _map_storage(m);
@@ -410,7 +410,7 @@ fn _test_map_allocator(
     mutaptr    ptr,
     ssize      old_size,
     SourceLoc  loc
-) noexce -> Res<Slice<u8>, AllocError> {
+) noexce -> Res<slice<u8>, AllocError> {
     auto& a = *cast(MapAllocator*, data);
     a.calls += 1;
     if (mode == AllocMode_Free) {
@@ -433,7 +433,7 @@ fn _test_map_allocator(
 
 CX_TEST_DEFINE(map_allocator)
 {
-    using M = Map<s32, s32>;
+    using M = map<s32, s32>;
     MapAllocator state{};
     Allocator alc{_test_map_allocator, &state};
     auto m = cx_make<M>(alc);
@@ -498,7 +498,8 @@ CX_TEST_DEFINE(map_allocator)
     for (s32 i = 0; i < 65; i += 1) {
         cx_assert_hard(!get<1>(insert(temp, i, i)));
     }
-    cx_assert_hard(*get(temp, 7) == 7 && !cx_delete(temp));
+    cx_assert_hard(*get(temp, 7) == 7);
+    cx_assert_hard(cx_delete(temp) == AllocError_ModeNotImplemented);
     cx_assert_hard(!default_temp_allocator_destroy(arena));
 }
 
@@ -506,7 +507,7 @@ CX_TEST_DEFINE(map_allocator)
 // reserved hash bits. The seed-independent hashes make failures reproducible.
 CX_TEST_DEFINE(map_churn)
 {
-    Map<Probe, u32> m{};
+    map<Probe, u32> m{};
     u32 random = 1234567;
     cons u32 widths[]{9, 19, 47, 127};
     for (u32 width : widths) {
@@ -548,7 +549,7 @@ CX_TEST_DEFINE(map_churn)
 
 }  // namespace cx
 
-using OutsideMap = cx::Map<cx::string, cx::s32>;
+using OutsideMap = cx::map<cx::string, cx::s32>;
 static_assert(cx::SameAs<key_in(OutsideMap{}), cx::string>);
 static_assert(cx::SameAs<cval_in(OutsideMap{}), cx::s32 const>);
 
