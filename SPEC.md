@@ -334,6 +334,12 @@
 
 - I trait che esprimono una proposizione si chiamano `is_snake_case`, e.g. `is_passive_type`.
 
+- Quando serve un simbolo ausiliario per implementare un trait, una proposition o un concept
+  e occorre distinguerlo dal simbolo pubblico, anteporre `_cx` al nome pubblico conservandone
+  lo stile: `TupElemIn` → `_cxTupElemIn`, `is_implicit_lifetime` → `_cx_is_implicit_lifetime`.
+  La regola è limitata a questa disambiguazione. Le definizioni dirette (`Plain`, `ElemIn`,
+  `is_same`, `SomeTuple`, ecc.) non richiedono intermediari.
+
 - I moduli sono minuscoli e singolari: `mem`, `trait`, `concept`, ecc.
 
 - Gli enumeratori sono prefissati con il nome del loro tipo: `AllocMode_Alloc`, `Color_Red`.
@@ -1078,6 +1084,10 @@
 - Comporre i trait di più alto livello a partire dai trait elementari già disponibili. Definire i concept
   a partire dai trait corrispondenti quando appropriato.
 
+- `NoRef<T>` rimuove la reference, `NoCV<T>` rimuove `const` e `volatile` al livello più esterno.
+  `Plain<T>` equivale a `NoCV<NoRef<T>>`. `CV<T>` esprime la proprietà `is_cv<T>`.
+  `TypeAt<I, Ts...>` seleziona il tipo di indice `I` nel pack, a partire da zero.
+
 - Nella definizione di un concept utilizzare la keyword nativa `requires` per le requires-expression,
   non la macro `with`. `with` rimane riservata alle clausole di vincolo delle dichiarazioni.
 
@@ -1118,6 +1128,12 @@
 - Utilizzare tipi passivi nei container e nelle normali strutture dati. Le proprietà aggiuntive richieste da
   una particolare operazione (e.g. implicit lifetime, assignability, standard layout) vanno espresse
   separatamente quando necessarie.
+
+- Le API di `cplus` sono progettate per aggregati passivi con campi pubblici e normale semantica
+  di copia. Nell'interazione con codice C++ esterno, un tipo può soddisfare `StorageType`
+  ed essere trivially copyable anche se il suo copy constructor è eliminato. Non complicare le
+  implementazioni per coprire tutte le combinazioni di metodi speciali dei tipi esterni, ad es.
+  i tipi move-only. Documentare i limiti delle operazioni interessate.
 
   ```
   template<typename T> proposition is_triv_copyable = __is_trivially_copyable(T);
@@ -1406,9 +1422,15 @@
 ### Tuple e Structure of Arrays
 
 - `tuple<Ts...>` è un aggregato piatto da 0 a 32 elementi, con campi `e00`…`e31`, in ordine.
-  Usare `get<I>(t)` o gli structured binding nativi. `get` su un temporaneo restituisce per valore;
-  per estrarre un array nativo da un temporaneo usare gli structured binding, evitando il decadimento
-  a un puntatore non più valido.
+  `TupElemIn<I, T>` estrae il tipo dichiarato del campo, incluse reference e dimensioni degli array.
+  `TupNoCV<T>` applica `NoCV` a ciascun campo, preservando reference e qualificatori dei tipi puntati.
+  Entrambi ignorano i qualificatori e le reference della tuple stessa.
+
+- `get<I>(t)` su una tuple lvalue restituisce una reference al campo, rispettando la constness.
+  Su una tuple rvalue restituisce un valore: per i campi dichiarati per valore usa il move se
+  disponibile, altrimenti copia. Per i campi `T&` o `T&&` copia sempre l'oggetto referenziato,
+  che deve quindi essere copiabile. Per estrarre un array nativo da un temporaneo usare gli
+  structured binding, evitando il decadimento a un puntatore non più valido.
 
 - Una SOA ha da 1 a 32 colonne tipizzate, con length comune. Ogni tipo indicato è una colonna,
   anche quando è a sua volta un aggregato. `ElemIn<S>` è la `tuple` dei tipi delle colonne.
@@ -1422,6 +1444,12 @@
   length minima; `soa_unzip` restituisce una `tuple` di slice della stessa length. `row` raccoglie
   una copia dei valori, `set_row` li scrive, `row_ptrs` e il range-for espongono i puntatori ai campi.
   Non esiste un indirizzo contiguo dell'intera riga.
+
+- `row` restituisce `TupNoCV<ElemIn<S>>`. Per `row` e le varianti di `pop` richiediamo che la
+  tuple della riga sia copiabile da `const&`, anche quando contiene array nativi. Le varianti
+  `_safe` devono poter produrre la riga vuota con `{}`. `copy`, le conversioni AoS ↔ SOA e gli
+  spostamenti di colonne lavorano direttamente sullo storage e non richiedono la costruzione
+  di una riga. Restano quindi utilizzabili anche con campi esterni privi di copy constructor.
 
   ```
   soa_static<128, f32, f32, u32> particles{};

@@ -29,7 +29,10 @@ static_assert(StorageType<Defaults>);
 static_assert(!StorageType<s32 const>);
 static_assert(!is_implicit_lifetime<void>);
 static_assert(is_same<NoRef<s32 const&>, s32 const>);
-static_assert(is_same<TypeAtT<1, s32, u32>, u32>);
+static_assert(is_same<NoCV<u8 const volatile[3]>, u8[3]>);
+static_assert(is_same<NoCV<s32 const&>, s32 const&>);
+static_assert(is_same<Plain<s32 const volatile&&>, s32>);
+static_assert(is_same<TypeAt<1, s32, u32&>, u32&>);
 static_assert(len(array_static<s32, 0>{}) == 0);
 static_assert(cap(array_inline<s32, 0>{}) == 0);
 static_assert(SomeDynamicArray<array<s32> const&> && !is_dynamic_array<array<s32> const&>);
@@ -38,7 +41,7 @@ static_assert(SomeInlineArray<array_inline<u8, 2> const&>);
 static_assert(SomeSlice<slice<u8 const> const&>);
 static_assert(is_cv<s32 const> && is_cv<s32 volatile> && is_cv<s32 const volatile>);
 static_assert(!is_cv<s32> && !is_cv<s32 const&>);
-static_assert(Cv<s32 const> && Const<s32 const> && Volatile<s32 volatile>);
+static_assert(CV<s32 const> && Const<s32 const> && Volatile<s32 volatile>);
 static_assert(SomeRawArray<s32[2]> && SomeIntegral<s32> && SomeFloating<f32>);
 static_assert(OneOf<s32, u8, s32> && !OneOf<s32, u8, u32>);
 static_assert(Constructible<s32> && NothrowConstructible<s32> && ValueInitable<s32>);
@@ -269,6 +272,49 @@ comp fn _test_tuple_arities(TupleIndices<ssize, I...>) noexce -> bool
 
 static_assert(_test_tuple_arities(__make_integer_seq<TupleIndices, ssize, 33>{}));
 static_assert(get<1>(Res<u32, ssize>{42, -1}) == -1);
+
+using TupleFields = tuple<s32 const, u8 const[2], f32 volatile, s32 const&, u32&&, s32 const*>;
+using TupleValues = tuple<s32, u8[2], f32, s32 const&, u32&&, s32 const*>;
+static_assert(is_same<TupElemIn<1, TupleFields const&>, u8 const[2]>);
+static_assert(is_same<TupElemIn<4, TupleFields const&>, u32&&>);
+static_assert(is_same<TupNoCV<TupleFields const&>, TupleValues>);
+static_assert(is_same<TupNoCV<tuple<>>, tuple<>>);
+
+template<ssize I, typename T> concept HasTupleField = requires { typename TupElemIn<I, T>; };
+static_assert(!HasTupleField<0, tuple<>> && !HasTupleField<-1, TupleFields>);
+static_assert(HasTupleField<5, TupleFields> && !HasTupleField<6, TupleFields>);
+
+// External C++ types: distinguish a deleted move from a move out of a borrowed object.
+struct TupleCopyOnly
+{
+    s32 value = 42;
+    TupleCopyOnly() = default;
+    TupleCopyOnly(TupleCopyOnly const&) = default;
+    TupleCopyOnly(TupleCopyOnly&&) = delete;
+};
+
+struct TupleMoveProbe
+{
+    s32 value = 7;
+    TupleMoveProbe() = default;
+    TupleMoveProbe(TupleMoveProbe const&) = default;
+    cons TupleMoveProbe(TupleMoveProbe&& src) noexce : value(src.value) { src.value = 0; }
+};
+
+comp fn _test_tuple_extraction() noexce -> bool
+{
+    TupleMoveProbe x{};
+    auto a = get<0>(tuple<TupleMoveProbe&>{x});
+    auto b = get<0>(tuple<TupleMoveProbe&&>{static_cast<TupleMoveProbe&&>(x)});
+    tuple<TupleMoveProbe> owned{};
+    auto const& c = owned;
+    static_assert(is_same<declt(get<0>(c)), TupleMoveProbe const&>);
+    auto d = get<0>(static_cast<tuple<TupleMoveProbe>&&>(owned));
+    return x.value == 7 && a.value == 7 && b.value == 7 && d.value == 7 && owned.e00.value == 0;
+}
+
+static_assert(get<0>(tuple<TupleCopyOnly>{}).value == 42);
+static_assert(_test_tuple_extraction());
 
 CX_TEST_DEFINE(base_foundation)
 {

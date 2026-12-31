@@ -159,7 +159,7 @@ struct soa
 **/
 template<typename... Ts>
     with (size_of...(Ts) >= 1 && size_of...(Ts) <= 32 &&
-          ((PassiveType<NoCv<Ts>> && !is_volatile<Ts>) && ...))
+          ((PassiveType<NoCV<Ts>> && !is_volatile<Ts>) && ...))
 struct soa_slice
 {
     using Elem = tuple<Ts...>;
@@ -230,7 +230,7 @@ cons fn column(S&& s) noexce -> auto with (I >= 0 && I < Plain<S>::column_count)
 {
     if constexpr (SomeStaticSoa<S>) {
         if constexpr (Plain<S>::cap == 0) {
-            using T = NoRef<declt(get<I>(*cast(ElemIn<S>*, null)))>;
+            using T = TupElemIn<I, ElemIn<S>>;
             if constexpr (is_const<NoRef<S>>) {
                 return slice<T const>{};
             } else {
@@ -320,21 +320,22 @@ cx_inline cons fn _soa_store(T* dst, T const* src) noexce -> void
 }
 
 template<typename... Ts, ssize... I>
-cons fn _soa_row(tuple<Ts*...> ptrs, SoaIndices<ssize, I...>) noexce -> tuple<NoCv<Ts>...>
+cons fn _soa_row(tuple<Ts*...> ptrs, SoaIndices<ssize, I...>) noexce -> tuple<NoCV<Ts>...>
 {
     if constexpr ((is_array<Ts> || ...)) {
-        tuple<NoCv<Ts>...> result{};
+        tuple<NoCV<Ts>...> result{};
         (_soa_store(&get<I>(result), get<I>(ptrs)), ...);
         return result;
     } else {
-        return {*get<I>(ptrs)...};
+        return {NoCV<Ts>(*get<I>(ptrs))...};
     }
 }
 
 /** Gathers a row by value. Changes to the result do not write back to the columns. **/
 template<SomeSoa S>
-cons fn row(S const& s, ssize index) noexce -> auto
-{
+cons fn row(S const& s, ssize index) noexce -> TupNoCV<ElemIn<S>> with (
+    is_constructible<TupNoCV<ElemIn<S>>, TupNoCV<ElemIn<S>> const&>
+) {
     return _soa_row(row_ptrs(s, index), SoaIndexSeq<S::column_count>{});
 }
 
@@ -345,12 +346,9 @@ cons fn _soa_set_row(
     (_soa_store(get<I>(ptrs) + index, &get<I>(value)), ...);
 }
 
-template<typename T> proposition _soa_mutable_fields = false;
-template<typename... Ts> proposition _soa_mutable_fields<tuple<Ts...>> = (!is_const<Ts> && ...);
-
 template<typename S>
-concept SomeWritableSoa = SomeSoaSource<S> && _soa_mutable_fields<ElemIn<S>> &&
-                          (SomeSoaSlice<S> || !is_const<NoRef<S>>);
+concept SomeWritableSoa = SomeSoaSource<S> && is_same<ElemIn<S>, TupNoCV<ElemIn<S>>> &&
+                         (SomeSoaSlice<S> || !is_const<NoRef<S>>);
 
 /**
     Scatters a row to writable fields at `index`.
@@ -609,7 +607,7 @@ fn _soa_copy(D& dst, S const& src, ssize n, SoaIndices<ssize, I...>) noexce -> v
     - Each destination range is disjoint from all other columns, except its own source.
 **/
 template<SomeWritableSoa D, SomeSoa S>
-fn copy(D&& dst, S const& src) noexce -> ssize with (is_same<ElemIn<D>, declt(row(src, 0))>)
+fn copy(D&& dst, S const& src) noexce -> ssize with (is_same<ElemIn<D>, TupNoCV<ElemIn<S>>>)
 {
     ssize n = min2(len(dst), len(src));
     if (n) {
@@ -722,14 +720,14 @@ fn _soa_to_frames(
     - Destination columns are disjoint from each other and the input.
 **/
 template<SomeWritableSoa S, typename F>
-fn copy(S&& dst, slice<F> src) noexce -> ssize with (_soa_frame<NoCv<F>, ElemIn<S>>)
+fn copy(S&& dst, slice<F> src) noexce -> ssize with (_soa_frame<NoCV<F>, ElemIn<S>>)
 {
     return _soa_from_frames<0>(dst, src, SoaIndexSeq<Plain<S>::column_count>{});
 }
 
 /** Gathers columns into disjoint tuple or array_static frames, returning the rows copied. **/
 template<typename F, SomeSoa S>
-fn copy(slice<F> dst, S const& src) noexce -> ssize with (_soa_frame<F, declt(row(src, 0))>)
+fn copy(slice<F> dst, S const& src) noexce -> ssize with (_soa_frame<F, TupNoCV<ElemIn<S>>>)
 {
     return _soa_to_frames<0>(dst, src, SoaIndexSeq<S::column_count>{});
 }
@@ -737,7 +735,7 @@ fn copy(slice<F> dst, S const& src) noexce -> ssize with (_soa_frame<F, declt(ro
 /** Splits complete interleaved frames into disjoint columns. Returns the frame count. **/
 template<SomeWritableSoa S, typename T>
 fn deinterleave(S&& dst, slice<T> src) noexce -> ssize with (
-    _soa_frame<array_static<NoCv<T>, Plain<S>::column_count>, ElemIn<S>>
+    _soa_frame<array_static<NoCV<T>, Plain<S>::column_count>, ElemIn<S>>
 ) {
     cons ssize k = Plain<S>::column_count;
     return _soa_from_frames<k>(dst, src, SoaIndexSeq<k>{});
@@ -746,7 +744,7 @@ fn deinterleave(S&& dst, slice<T> src) noexce -> ssize with (
 /** Writes complete interleaved frames to a disjoint buffer. Returns the frame count. **/
 template<typename T, SomeSoa S>
 fn interleave(slice<T> dst, S const& src) noexce -> ssize with (
-    _soa_frame<array_static<T, S::column_count>, declt(row(src, 0))>
+    _soa_frame<array_static<T, S::column_count>, TupNoCV<ElemIn<S>>>
 ) {
     return _soa_to_frames<S::column_count>(dst, src, SoaIndexSeq<S::column_count>{});
 }
@@ -798,15 +796,19 @@ fn append_non_zeroed(
 /** Appends the fields of one row. Use the tuple overload for native array fields. **/
 template<typename... Ts>
 fn append(
-    soa<Ts...>& a, NoCv<Ts>... values, SourceLoc loc = source_location()
-) noexce -> Res<ssize, AllocError> with ((!is_array<Ts> && ...)) {
+    soa<Ts...>& a, NoCV<Ts>... values, SourceLoc loc = source_location()
+) noexce -> Res<ssize, AllocError> with (
+    (!is_array<Ts> && ...) && requires { tuple<Ts...>{values...}; }
+) {
     return _soa_append(a, tuple<Ts...>{values...}, true, loc);
 }
 
 template<typename... Ts>
 fn append_non_zeroed(
-    soa<Ts...>& a, NoCv<Ts>... values, SourceLoc loc = source_location()
-) noexce -> Res<ssize, AllocError> with ((!is_array<Ts> && ...)) {
+    soa<Ts...>& a, NoCV<Ts>... values, SourceLoc loc = source_location()
+) noexce -> Res<ssize, AllocError> with (
+    (!is_array<Ts> && ...) && requires { tuple<Ts...>{values...}; }
+) {
     return _soa_append(a, tuple<Ts...>{values...}, false, loc);
 }
 
@@ -851,7 +853,7 @@ fn _soa_source_index(
 
 template<typename V, typename S>
 concept SomeSoaRows = (SomeSoaSlice<V> || SomeSlice<V>) &&
-    with (V const& src, S& dst) { copy(dst, src); };
+    requires (V const& src, S& dst) { copy(dst, src); };
 
 template<SomeDynamicSoa S, SomeSoaRows<S> V>
 fn _soa_append_rows(
@@ -995,7 +997,7 @@ fn ordered_remove(S& a, ssize index) noexce -> void
 
 /** Removes and gathers the last row of a nonempty SOA. **/
 template<SomeMutableDynamicSoa S>
-cons fn pop(S& a) noexce -> ElemIn<S>
+cons fn pop(S& a) noexce -> ElemIn<S> with (requires { row(a, 0); })
 {
     cx_assert(a.len > 0);
     auto value = row(a, a.len - 1);
@@ -1004,8 +1006,9 @@ cons fn pop(S& a) noexce -> ElemIn<S>
 }
 
 template<SomeMutableDynamicSoa S>
-cons fn pop_safe(S& a) noexce -> Res<ElemIn<S>, b32>
-{
+cons fn pop_safe(S& a) noexce -> Res<ElemIn<S>, b32> with (
+    is_value_initable<ElemIn<S>> && requires { pop(a); }
+) {
     if (!a.len) {
         return {{}, false};
     }
@@ -1014,7 +1017,7 @@ cons fn pop_safe(S& a) noexce -> Res<ElemIn<S>, b32>
 
 /** Removes and gathers the first row of a nonempty SOA. **/
 template<SomeMutableDynamicSoa S>
-fn pop_front(S& a) noexce -> ElemIn<S>
+fn pop_front(S& a) noexce -> ElemIn<S> with (requires { row(a, 0); })
 {
     auto value = row(a, 0);
     ordered_remove(a, 0);
@@ -1022,8 +1025,9 @@ fn pop_front(S& a) noexce -> ElemIn<S>
 }
 
 template<SomeMutableDynamicSoa S>
-fn pop_front_safe(S& a) noexce -> Res<ElemIn<S>, b32>
-{
+fn pop_front_safe(S& a) noexce -> Res<ElemIn<S>, b32> with (
+    is_value_initable<ElemIn<S>> && requires { pop_front(a); }
+) {
     if (!a.len) {
         return {{}, false};
     }

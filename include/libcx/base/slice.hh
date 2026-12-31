@@ -19,7 +19,7 @@ namespace cx {
     @inv
     - `len` is nonnegative.
 **/
-template<typename E> with (PassiveType<NoCv<E>> && !is_volatile<E>)
+template<typename E> with (PassiveType<NoCV<E>> && !is_volatile<E>)
 struct slice
 {
     CX_DEF_MEMBER_TYPES(E, ssize);
@@ -124,7 +124,7 @@ fn as_bytes(slice<E> s) noexce -> auto
 
 /** Copies as many elements as fit in both slices, allowing overlap. **/
 template<typename E, typename F>
-fn copy(slice<E> dst, slice<F> src) noexce -> ssize with (!is_const<E> && is_same<E, NoCv<F>>)
+fn copy(slice<E> dst, slice<F> src) noexce -> ssize with (!is_const<E> && is_same<E, NoCV<F>>)
 {
     ssize count = min2(dst.len, src.len);
     mem_copy(dst.buf, src.buf, count);

@@ -1,5 +1,31 @@
 # Base — questioni da rivedere
 
+## Prossima revisione — tipi passivi e move semantics
+
+- **Limiti dell'interoperabilità con C++.** Rivedere i constraint di `get`, `row`, `pop` e
+  `append` prendendo come riferimento gli aggregati passivi di C+, con campi pubblici e normale
+  semantica di copia. Non dobbiamo coprire tutti i casi limite delle move semantics, dei tipi
+  move-only o dei costruttori `explicit` o eliminati. Se un caso esterno richiede codice complesso,
+  documentarne il limite invece di complicare l'implementazione. Vedi
+  [SPEC.md](../../../SPEC.md#traits-concepts-e-tipi-passivi).
+- **Garanzie da preservare.** `get` su una tuple temporanea non deve spostare oggetti presi in
+  prestito tramite `T&` o `T&&`. Per `row` e `pop` verificare la copiabilità della tuple intera per
+  includere gli array nativi. Tenere `copy`, le conversioni AoS ↔ SOA e gli spostamenti di colonne
+  indipendenti dalla costruzione della riga: `StorageType` non garantisce un copy constructor.
+
+## Ottimizzazioni da misurare — trait, tuple e SOA
+
+- **Costo di compilazione.** Usare `-ftime-trace` di Clang su tuple e SOA da 1 a 32 campi per
+  individuare le istanziazioni più costose. Confrontare `Plain`, `is_same` e `is_ref` con i
+  builtin diretti `__remove_cvref`, `__is_same` e `__is_reference`. Verificare se conviene
+  semplificare i constraint di `get` riusando il controllo dell'indice già in `TupElemIn`.
+  Preservare la diagnostica per gli array nativi sui temporanei.
+- **Copie intermedie delle righe.** Controllare nell'assembly ottimizzato se Clang elimina le
+  tuple temporanee in `append` per campi e `pop` e l'inizializzazione di `result{}` in `_soa_row`
+  prima della scrittura di tutti i campi. Confrontare righe piccole, larghe e con array nativi
+  in `bench_soa`. Intervenire solo su costi misurabili, preservando il lifetime e la lettura
+  delle sorgenti interne prima di riallocazioni o spostamenti.
+
 ## Allocator e ricostruzione dei container
 
 - **Allocator senza `Free`.** Verificare insieme `array`, `map`, `soa` e le slice allocate.

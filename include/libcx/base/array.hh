@@ -367,7 +367,7 @@ fn append(
 template<StorageType E, typename F>
 fn append(
     array<E>& a, slice<F> values, SourceLoc loc = source_location()
-) noexce -> Res<ssize, AllocError> with (is_same<E, NoCv<F>>) {
+) noexce -> Res<ssize, AllocError> with (is_same<E, NoCV<F>>) {
     cx_assert(_rep_ok(a));
     E const* src = values.buf;
     AllocError err = none;
@@ -388,7 +388,7 @@ fn append(
 
 /** Appends the elements that fit, returning their count. **/
 template<PassiveType E, ssize n, typename F>
-fn append(array_inline<E, n>& a, slice<F> values) noexce -> ssize with (is_same<E, NoCv<F>>)
+fn append(array_inline<E, n>& a, slice<F> values) noexce -> ssize with (is_same<E, NoCV<F>>)
 {
     cx_assert(_rep_ok(a));
     ssize count = min2(values.len, n - a.len);
@@ -454,7 +454,7 @@ fn append_nothing(array_inline<E, n>& a) noexce -> ssize
 template<StorageType E, typename F>
 fn inject_at(
     array<E>& a, ssize index, slice<F> values, SourceLoc loc = source_location()
-) noexce -> Res<b32, AllocError> with (is_same<E, NoCv<F>>) {
+) noexce -> Res<b32, AllocError> with (is_same<E, NoCV<F>>) {
     cx_assert(index >= 0);
     if (values.len == 0) {
         return {true, none};
@@ -480,7 +480,7 @@ fn inject_at(
 template<PassiveType E, ssize n, typename F>
 fn inject_at(
     array_inline<E, n>& a, ssize index, slice<F> values
-) noexce -> b32 with (is_same<E, NoCv<F>>) {
+) noexce -> b32 with (is_same<E, NoCV<F>>) {
     cx_assert(index >= 0);
     if (values.len == 0) {
         return true;
@@ -507,7 +507,7 @@ fn inject_at(
 template<StorageType E, typename F>
 fn assign_at(
     array<E>& a, ssize index, slice<F> values, SourceLoc loc = source_location()
-) noexce -> Res<b32, AllocError> with (is_same<E, NoCv<F>>) {
+) noexce -> Res<b32, AllocError> with (is_same<E, NoCV<F>>) {
     if (index < 0) {
         return {false, none};
     }
@@ -534,7 +534,7 @@ fn assign_at(
 template<PassiveType E, ssize n, typename F>
 fn assign_at(
     array_inline<E, n>& a, ssize index, slice<F> values
-) noexce -> b32 with (is_same<E, NoCv<F>>) {
+) noexce -> b32 with (is_same<E, NoCV<F>>) {
     if (index < 0 || index > n) {
         return false;
     }

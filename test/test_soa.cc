@@ -17,8 +17,9 @@ static_assert(PassiveType<Particles> && PassiveType<Fields> && PassiveType<Fixed
 static_assert(is_same<ElemIn<Particles>, tuple<f32, f32, u32>>);
 static_assert(!SomeWritableSoa<Fields&> && !SomeWritableSoa<Particles const&>);
 static_assert(!SomeSoaSource<Fixed> && SomeSoaSource<Fields>);
-template<typename T> concept CanPop = with (T& t) { pop(t); };
+template<typename T> concept CanPop = requires (T& t) { pop(t); };
 static_assert(CanPop<Particles> && !CanPop<Particles const> && !CanPop<Fixed> && !CanPop<Fields>);
+static_assert(CanPop<soa<u8[4], s32>>);
 static_assert(sizeof(Particles) == 3 * sizeof(void*) + 2 * sizeof(ssize) + sizeof(Allocator));
 static_assert(sizeof(Fields) == 3 * sizeof(void*) + sizeof(ssize));
 static_assert(sizeof(Fixed) == 4 * (2 * sizeof(f32) + sizeof(u32)));
@@ -117,6 +118,7 @@ CX_TEST_DEFINE(soa_views)
     u32 id[]{6, 7, 8, 9};
     auto const v = soa_zip(slice_from(x, 5), slice_from(y, 3), slice_from(id, 4));
     static_assert(is_same<declt(v), Fields const>);
+    static_assert(is_same<declt(row(v, 0)), ElemIn<Particles>>);
     auto [xs, ys, ids] = soa_unzip(v);
     static_assert(is_same<declt(xs), slice<f32>> && is_same<declt(ys), slice<f32 const>>);
     cx_assert_hard(slice_of(xs).buf == x && ys.buf == y && ids.buf == id);
@@ -147,6 +149,52 @@ CX_TEST_DEFINE(soa_views)
     cx_assert_hard(!reserve(arrays, 30));
     auto [bytes, tag] = pop(arrays);
     cx_assert_hard(bytes[3] == 8 && tag == 3 && !cx_delete(arrays));
+}
+
+// An external type may allow copying its representation but forbid copy construction.
+struct TransferOnly
+{
+    s32 value;
+    TransferOnly() = default;
+    TransferOnly(TransferOnly const&) = delete;
+    TransferOnly& operator=(TransferOnly const&) = default;
+};
+
+template<typename E>
+comp fn _test_transfer_constraints() noexce -> bool
+{
+    using S = soa<E>;
+    return StorageType<E> && !requires (S& s) { row(s, 0); } && !CanPop<S> &&
+           !requires (S& s) { pop_front(s); } && !requires (S& s) { pop_safe(s); } &&
+           !requires (S& s) { pop_front_safe(s); } && !requires (S& s) { append(s, E{}); } &&
+           !requires (S& s) { append_non_zeroed(s, E{}); };
+}
+
+static_assert(_test_transfer_constraints<TransferOnly>());
+
+CX_TEST_DEFINE(soa_transfers)
+{
+    using S = soa<TransferOnly, TransferOnly>;
+    auto [src, e1] = cx_make<S>(2);
+    auto [dst, e2] = cx_make<S>(2);
+    cx_assert_hard(!e1 && !e2);
+    TransferOnly input[4]{};
+    for (ssize i = 0; i < 4; i += 1) {
+        input[i].value = s32(i + 1);
+    }
+    cx_assert_hard(deinterleave(src, slice_from(input, 4)) == 2);
+    cx_assert_hard(copy(dst, src) == 2 && column<1>(dst)[1].value == 4);
+    S const& c = dst;
+    ElemIn<S> frames[2]{};
+    cx_assert_hard(copy(slice_from(frames, 2), slice_of(c)) == 2);
+    cx_assert_hard(frames[0].e01.value == 2 && frames[1].e00.value == 3);
+    cx_assert_hard(get<0>(append(dst, slice_of(c))) == 2);
+    ordered_remove(dst, 0);
+    TransferOnly output[4]{};
+    cx_assert_hard(interleave(slice_from(output, 4), slice_of(c)) == 2);
+    cx_assert_hard(output[0].value == 3 && output[1].value == 4);
+    cx_assert_hard(output[2].value == 1 && output[3].value == 2);
+    cx_assert_hard(!cx_delete(src) && !cx_delete(dst));
 }
 
 // Keep a recognizable pattern in uninitialized storage, and force Resize to move.
@@ -520,6 +568,7 @@ int main()
 {
     CX_TEST_CASE(soa_layout);
     CX_TEST_CASE(soa_views);
+    CX_TEST_CASE(soa_transfers);
     CX_TEST_CASE(soa_relocation);
     CX_TEST_CASE(soa_storage);
     CX_TEST_CASE(soa_failures);

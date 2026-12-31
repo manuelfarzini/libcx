@@ -10,17 +10,12 @@ namespace cx {
 template<typename A, typename B> proposition is_same = false;
 template<typename T> proposition is_same<T, T> = true;
 
-template<typename T> struct RemoveRef { using Type = T; };
-template<typename T> struct RemoveRef<T&> { using Type = T; };
-template<typename T> struct RemoveRef<T&&> { using Type = T; };
-template<typename T> using NoRef = typename RemoveRef<T>::Type;
+template<typename T> using NoRef = __remove_reference_t(T);
+template<typename T> using NoCV = __remove_cv(T);
+template<typename T> using Plain = NoCV<NoRef<T>>;
 
-template<typename T> struct RemoveCv { using Type = T; };
-template<typename T> struct RemoveCv<T const> { using Type = T; };
-template<typename T> struct RemoveCv<T volatile> { using Type = T; };
-template<typename T> struct RemoveCv<T const volatile> { using Type = T; };
-template<typename T> using NoCv = typename RemoveCv<T>::Type;
-template<typename T> using Plain = NoCv<NoRef<T>>;
+template<ssize I, typename... Ts> with (I >= 0 && I < size_of...(Ts))
+using TypeAt = __type_pack_element<I, Ts...>;
 
 template<typename It> struct RevIterator;
 
@@ -37,7 +32,7 @@ template<typename T> proposition is_volatile = false;
 template<typename T> proposition is_volatile<T volatile> = true;
 template<typename T> proposition is_cv = is_const<T> || is_volatile<T>;
 template<typename T> proposition is_ref = !is_same<T, NoRef<T>>;
-template<typename T> proposition is_void = is_same<NoCv<T>, void>;
+template<typename T> proposition is_void = is_same<NoCV<T>, void>;
 
 template<typename T> proposition is_ptr = false;
 template<typename T> proposition is_ptr<T*> = true;
@@ -50,18 +45,18 @@ template<typename T> proposition is_array<T[]> = true;
 template<typename T, typename... Ts> proposition is_one_of = (is_same<T, Ts> || ...);
 
 template<typename T> proposition is_integral = {
-    is_one_of<NoCv<T>,
+    is_one_of<NoCV<T>,
     bool, char, signed char, unsigned char, wchar_t, char8_t, char16_t, char32_t, short,
     unsigned short, int, unsigned int, long, unsigned long, long long, unsigned long long>
 };
 
-template<typename T> proposition is_floating = is_one_of<NoCv<T>, float, double, long double>;
+template<typename T> proposition is_floating = is_one_of<NoCV<T>, float, double, long double>;
 
 template<typename T> proposition is_enum = __is_enum(T);
 
 template<typename T> proposition is_scalar = {
-    is_integral<T> || is_floating<T> || is_enum<T> || is_ptr<NoCv<T>> ||
-    is_same<NoCv<T>, declt(nullptr)> || is_member_ptr<NoCv<T>>
+    is_integral<T> || is_floating<T> || is_enum<T> || is_ptr<NoCV<T>> ||
+    is_same<NoCV<T>, declt(nullptr)> || is_member_ptr<NoCV<T>>
 };
 
 template<typename T> proposition is_triv_copyable = __is_trivially_copyable(T);
@@ -84,7 +79,7 @@ template<typename T> proposition is_passive_type = {
 template<typename T> proposition is_implicit_lifetime = __builtin_is_implicit_lifetime(T);
 #else
 template<typename T>
-comp fn _is_implicit_lifetime() noexce -> bool
+comp fn _cx_is_implicit_lifetime() noexce -> bool
 {
     if constexpr (is_void<T> || is_ref<T>) {
         return false;
@@ -96,17 +91,8 @@ comp fn _is_implicit_lifetime() noexce -> bool
     }
 }
 
-template<typename T> proposition is_implicit_lifetime = _is_implicit_lifetime<T>();
+template<typename T> proposition is_implicit_lifetime = _cx_is_implicit_lifetime<T>();
 #endif
-
-template<ssize I, typename T, typename... Ts>
-struct TypeAt { using Type = typename TypeAt<I - 1, Ts...>::Type; };
-
-template<typename T, typename... Ts>
-struct TypeAt<0, T, Ts...> { using Type = T; };
-
-template<ssize I, typename... Ts> with (I >= 0 && I < size_of...(Ts))
-using TypeAtT = typename TypeAt<I, Ts...>::Type;
 
 }  // namespace cx
 

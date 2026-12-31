@@ -93,6 +93,32 @@ template<typename T> proposition is_tuple = false;
 template<typename... Ts> proposition is_tuple<tuple<Ts...>> = size_of...(Ts) <= 32;
 template<typename T> concept SomeTuple = is_tuple<Plain<T>>;
 
+template<ssize I, typename T>
+struct _cxTupElemIn;
+
+template<ssize I, typename... Ts>
+struct _cxTupElemIn<I, tuple<Ts...>>
+{
+    using Type = TypeAt<I, Ts...>;
+};
+
+/** The declared member type, including references and native array bounds. **/
+template<ssize I, SomeTuple T> with (I >= 0 && I < _tuple_count<Plain<T>>)
+using TupElemIn = typename _cxTupElemIn<I, Plain<T>>::Type;
+
+template<typename T>
+struct _cxTupNoCV;
+
+template<typename... Ts>
+struct _cxTupNoCV<tuple<Ts...>>
+{
+    using Type = tuple<NoCV<Ts>...>;
+};
+
+/** Removes top-level qualifiers from each member, preserving references and pointee types. **/
+template<SomeTuple T>
+using TupNoCV = typename _cxTupNoCV<Plain<T>>::Type;
+
 template<typename... Ts>
 cons fn len(tuple<Ts...> const&) noexce -> ssize
 {
@@ -144,15 +170,27 @@ cons fn get(T& t) noexce -> auto& with (I >= 0 && I < _tuple_count<Plain<T>>)
 #undef CX__TUPLE_GET
 }
 
-/** Returns the selected member by value when the tuple is a temporary. **/
+/** Extracts a value from a temporary tuple. Reference members always borrow their objects. **/
 template<ssize I, SomeTuple T>
-cons fn get(T&& t) noexce -> auto with (!is_ref<T> && I >= 0 && I < _tuple_count<Plain<T>>)
-{
+cons fn get(T&& t) noexce -> auto with (
+    !is_ref<T> && I >= 0 && I < _tuple_count<Plain<T>> &&
+    (!is_ref<TupElemIn<I, T>> || is_array<NoRef<TupElemIn<I, T>>> ||
+     is_constructible<Plain<TupElemIn<I, T>>, TupElemIn<I, T>&>)
+) {
+    using E = TupElemIn<I, T>;
     auto& value = get<I>(t);
-    static_assert(!is_array<NoRef<declt(value)>>,
-                  "get on a temporary tuple would decay the array to a dangling pointer; "
-                  "use structured bindings instead");
-    return static_cast<NoRef<declt(value)>&&>(value);
+    using R = NoRef<declt(value)>;
+    using V = NoCV<R>;
+
+    if constexpr (is_array<V>) {
+        static_assert(!is_array<V>,
+                      "get on a temporary tuple would decay the array to a dangling pointer; "
+                      "use structured bindings instead");
+    } else if constexpr (!is_ref<E> && is_constructible<V, R&&>) {
+        return V(static_cast<R&&>(value));
+    } else {
+        return V(value);
+    }
 }
 
 }       // namespace cx
